@@ -1,4 +1,4 @@
-name: Build Horizon ARM64
+name: Build Horizon ARM64 and blueprint
 
 on:
   workflow_dispatch:
@@ -8,19 +8,55 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/build-arm64.yml"
+      - "blueprint.json"
+      - "versions.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/package.sh"
 
 permissions:
   contents: write
 
 concurrency:
-  group: horizon-arm64
+  group: horizon-release
   cancel-in-progress: true
 
 jobs:
-  build:
-    name: Build and publish the ARM64 server
-    runs-on: ubuntu-24.04-arm
+  blueprint:
+    name: Package the .kbp
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the blueprint repository
+        uses: actions/checkout@v4
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Package
+        run: npm run package
+
+      - name: Upload the blueprint
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-kbp
+          path: dist/horizon.kbp
+          if-no-files-found: error
+
+  arm64:
+    name: Build the ARM64 server
+    runs-on: ubuntu-22.04-arm
     timeout-minutes: 240
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
 
     steps:
       - name: Free disk space
@@ -34,7 +70,6 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Check out Horizon nightly
-        id: horizon
         uses: actions/checkout@v4
         with:
           repository: gerdaroot/Horizon-Offline-Launcher
@@ -67,12 +102,39 @@ jobs:
           cp "$src/horizon-server" "$out/horizon-server"
           cp horizon/LICENSE "$out/LICENSE"
           cp horizon/research-lock.json "$out/research-lock.json"
-          tar -czf horizon-server-linux-aarch64.tar.gz -C dist horizon-server-linux-aarch64
-          tar -czf empty-resources.tar.gz -T /dev/null
-          ls -lh horizon-server-linux-aarch64.tar.gz empty-resources.tar.gz
+          tar -czf dist/horizon-server-linux-aarch64.tar.gz -C dist horizon-server-linux-aarch64
+          tar -czf dist/empty-resources.tar.gz -T /dev/null
+          ls -lh dist/horizon-server-linux-aarch64.tar.gz dist/empty-resources.tar.gz
           file "$out/horizon-engine" "$out/horizon-server"
 
-      - name: Publish the nightly release
+      - name: Upload the server archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: horizon-arm64
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish the nightly release
+    needs: [blueprint, arm64]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the blueprint
+        uses: actions/download-artifact@v4
+        with:
+          name: horizon-kbp
+          path: dist
+
+      - name: Download the ARM64 archive
+        uses: actions/download-artifact@v4
+        with:
+          name: horizon-arm64
+          path: dist
+
+      - name: List the release files
+        run: ls -lh dist
+
+      - name: Create or update the nightly release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: nightly
@@ -81,13 +143,14 @@ jobs:
           make_latest: false
           overwrite_files: true
           files: |
-            horizon-server-linux-aarch64.tar.gz
-            empty-resources.tar.gz
+            dist/horizon.kbp
+            dist/horizon-server-linux-aarch64.tar.gz
+            dist/empty-resources.tar.gz
           body: |
             Linux ARM64 build of Horizon, from the gerdaroot/Horizon-Offline-Launcher
-            `nightly` source at commit `${{ steps.commit.outputs.sha }}`.
+            `nightly` source at commit `${{ needs.arm64.outputs.sha }}`.
 
-            The blueprint `io.github.limeskat.horizon` downloads
-            `horizon-server-linux-aarch64.tar.gz` from this release on ARM64 hosts.
+            `horizon.kbp` is the Kubek server-type package.
+            `horizon-server-linux-aarch64.tar.gz` is the server it downloads on ARM64.
             `empty-resources.tar.gz` is the placeholder used when no prepared
             Minecraft 26.3 archive is supplied.

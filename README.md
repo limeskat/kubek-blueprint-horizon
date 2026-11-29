@@ -36,20 +36,25 @@ horizon-prepare --prepare --server-jar /path/to/26.3-server.jar
 or use the Prepare button in Horizon-Offline-Launcher. Then give the Kubek host the folder
 in one of three ways:
 
-1. **`RESOURCES_PATH`** (recommended for a VPS): copy the prepared `26.3` folder to the host,
-   for example `/srv/horizon/26.3`, and enter that absolute path in the create form. The
-   blueprint symlinks it as `resources/` in the server folder.
-2. **`RESOURCES_URL`**: host a tarball and enter its URL. The archive must contain the
-   **contents** of `26.3` at its root:
+1. **`RESOURCES_PATH`** (best when Kubek runs on the host): copy the prepared `26.3` folder
+   to a path the panel can see, for example `/srv/horizon/26.3`, and enter that absolute path
+   in the create form. If Kubek runs in Docker, the path must be inside the container or a
+   mounted volume. The blueprint symlinks it as `resources/` in the server folder.
+2. **`RESOURCES_URL`** (best for a Dockerized panel): host a tarball and enter its URL. The
+   archive must contain the **contents** of `26.3` at its root:
    ```sh
    tar -czf horizon-26.3.tar.gz -C /path/to/26.3 .
    ```
-   A single top-level folder is also flattened automatically.
-3. **Manual upload**: leave both empty (the default URL is an empty placeholder), create
-   the server, then upload the files into its `resources/` folder with Kubek's file manager.
+   A single top-level folder is also flattened automatically. The blueprint extracts it to
+   `.horizon-resources/26.3` next to the server folders and symlinks it as `resources/`, so
+   Kubek backups skip it (symlinks are not followed).
+
+Both options keep the ~600 MB of game files outside the server folder, so backups stay
+small. If neither is set, the placeholder empty archive creates an empty shared resources
+folder; the server starts only after you provide the real files and set one of the options.
 
 The default `RESOURCES_URL` points at `empty-resources.tar.gz` in this repository's
-`nightly` release. On a fresh repository, run the ARM64 workflow once before installing the
+`nightly` release. On a fresh repository, run the workflow once before installing the
 blueprint, otherwise that placeholder asset does not exist yet.
 
 ## Create-form options
@@ -90,13 +95,17 @@ npm run package     # writes dist/horizon.kbp
 The `.kbp` contains only `blueprint.json`, `versions.ts` and `icon.png`. `versions.ts` is
 typed against `@kubekpanel/blueprint-sdk` 0.4.x and runs in Kubek's resolver loader.
 
-## ARM64 build workflow
+## Build workflow
 
-- Runs on `ubuntu-24.04-arm`, weekly and on demand.
-- Checks out `gerdaroot/Horizon-Offline-Launcher` at `nightly`.
-- Builds `horizon-client` with `--no-default-features` (the headless engine) and
+- A `blueprint` job runs `npm ci`, `npm run typecheck` and `npm run package`, then attaches
+  `horizon.kbp` to the release.
+- The `arm64` job runs on `ubuntu-22.04-arm`, weekly and on demand. Building on 22.04
+  keeps the binary compatible with Ubuntu 22.04+ and Debian 12+ (newer runners would
+  require a newer glibc).
+- It checks out `gerdaroot/Horizon-Offline-Launcher` at `nightly`.
+- It builds `horizon-client` with `--no-default-features` (the headless engine) and
   `horizon-server`, exactly as Horizon's server Dockerfile does.
-- Publishes `horizon-server-linux-aarch64.tar.gz` and `empty-resources.tar.gz` to the
+- It publishes `horizon-server-linux-aarch64.tar.gz` and `empty-resources.tar.gz` to the
   `nightly` prerelease.
 
 The workflow needs a **public** repository, because GitHub's ARM64 hosted runners are free

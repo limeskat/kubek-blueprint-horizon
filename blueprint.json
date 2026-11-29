@@ -55,7 +55,7 @@
     {
       "key": "RESOURCES_PATH",
       "label": "Prepared game files path",
-      "description": "Absolute path on the panel host to a prepared Minecraft 26.3 folder. Leave empty to use the archive URL or a resources/ folder in the server.",
+      "description": "Absolute path visible to the panel (inside its container or a mounted volume) to a prepared Minecraft 26.3 folder. Leave empty to use the archive URL or a resources/ folder in the server.",
       "type": "string",
       "default": "",
       "userEditable": true
@@ -101,7 +101,7 @@
       },
       {
         "type": "exec",
-        "command": "set -eu\nif [ -n \"{{RESOURCES_PATH}}\" ]; then\n  rm -rf resources\n  ln -s \"{{RESOURCES_PATH}}\" resources\n  rm -f resources.tar.gz\nelse\n  mkdir -p resources\n  tar -xzf resources.tar.gz -C resources\n  rm -f resources.tar.gz\n  if [ ! -f resources/horizon-resources.json ]; then\n    found=$(find resources -maxdepth 3 -name horizon-resources.json -print -quit)\n    if [ -n \"$found\" ]; then\n      sub=$(dirname \"$found\")\n      cp -a \"$sub\"/. resources/\n      case \"$sub\" in resources/*) rm -rf \"$sub\" ;; esac\n    fi\n  fi\nfi",
+        "command": "set -eu\nif [ -n \"{{RESOURCES_PATH}}\" ]; then\n  rm -rf resources\n  ln -s \"{{RESOURCES_PATH}}\" resources\n  rm -f resources.tar.gz\nelse\n  shared=../.horizon-resources/26.3\n  mkdir -p \"$shared\"\n  first=$(tar -tzf resources.tar.gz | head -n 1)\n  if [ \"${first#*/}\" != \"$first\" ]; then\n    tar -xzf resources.tar.gz -C \"$shared\" --strip-components=1\n  else\n    tar -xzf resources.tar.gz -C \"$shared\"\n  fi\n  rm -f resources.tar.gz\n  rm -rf resources\n  ln -s \"$shared\" resources\nfi",
         "timeoutSec": 600
       },
       {
