@@ -72,11 +72,6 @@ jobs:
           sudo docker image prune -af || true
           df -h /
 
-      - name: Check out the blueprint repository
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
       - name: Check out Horizon nightly
         uses: actions/checkout@v4
         with:
