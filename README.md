@@ -7,6 +7,16 @@ server used with **Horizon-Offline-Launcher**.
 The package is `dist/horizon.kbp` (a zip of `blueprint.json`, `versions.ts`, `icon.png`).
 Install it from Kubek's **Server Types** page.
 
+## Quick start
+
+1. Run **Actions → Build Horizon ARM64 and blueprint → Run workflow** once. It publishes
+   the `nightly` release with `horizon.kbp` and the ARM64 server.
+2. Download `horizon.kbp` from that release (or build it locally).
+3. In Kubek: **Server Types → upload** `horizon.kbp`.
+4. Create a server: keep **Horizon build = nightly**, set the world name, and point
+   **Prepared game files** at your prepared 26.3 folder (see below).
+5. Start it, open the console, and run `whitelist add <your name>` and `op <your name>`.
+
 ## What it does
 
 - Downloads Horizon's headless server for the panel's CPU:
@@ -41,13 +51,14 @@ in one of three ways:
    in the create form. If Kubek runs in Docker, the path must be inside the container or a
    mounted volume. The blueprint symlinks it as `resources/` in the server folder.
 2. **`RESOURCES_URL`** (best for a Dockerized panel): host a tarball and enter its URL. The
-   archive must contain the **contents** of `26.3` at its root:
+   archive may contain the **contents** of `26.3` at its root:
    ```sh
    tar -czf horizon-26.3.tar.gz -C /path/to/26.3 .
    ```
-   A single top-level folder is also flattened automatically. The blueprint extracts it to
-   `.horizon-resources/26.3` next to the server folders and symlinks it as `resources/`, so
-   Kubek backups skip it (symlinks are not followed).
+   Or it may contain a single top-level folder (for example `26.3/`); that folder is
+   stripped automatically. The blueprint extracts it to `.horizon-resources/26.3` next to
+   the server folders and symlinks it as `resources/`, so Kubek backups skip it (symlinks
+   are not followed).
 
 Both options keep the ~600 MB of game files outside the server folder, so backups stay
 small. If neither is set, the placeholder empty archive creates an empty shared resources

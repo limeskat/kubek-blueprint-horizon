@@ -55,7 +55,7 @@
     {
       "key": "RESOURCES_PATH",
       "label": "Prepared game files path",
-      "description": "Absolute path visible to the panel (inside its container or a mounted volume) to a prepared Minecraft 26.3 folder. Leave empty to use the archive URL or a resources/ folder in the server.",
+      "description": "Absolute path visible to the panel (inside its container or a mounted volume) to a prepared Minecraft 26.3 folder. Leave empty to use the archive URL.",
       "type": "string",
       "default": "",
       "userEditable": true
@@ -63,7 +63,7 @@
     {
       "key": "RESOURCES_URL",
       "label": "Prepared game files archive",
-      "description": "Tarball with the contents of the prepared 26.3 folder at its root. The default is an empty placeholder.",
+      "description": "Tarball with the contents of the prepared 26.3 folder. A single top-level folder is stripped. The default is an empty placeholder.",
       "type": "string",
       "default": "https://github.com/limeskat/kubek-blueprint-horizon/releases/download/nightly/empty-resources.tar.gz",
       "userEditable": true
