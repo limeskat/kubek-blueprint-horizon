@@ -9,7 +9,14 @@ python3 - <<'PY'
 from zipfile import ZipFile, ZIP_DEFLATED
 
 with ZipFile("dist/horizon.kbp", "w", ZIP_DEFLATED) as z:
-    for name in ("blueprint.json", "versions.ts", "icon.png"):
+    for name in (
+        "blueprint.json",
+        "versions.ts",
+        "icon.png",
+        "LICENSE",
+        "NOTICE",
+        "HORIZON-LICENSE",
+    ):
         z.write(name)
 PY
 

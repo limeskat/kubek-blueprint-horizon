@@ -55,7 +55,7 @@
     {
       "key": "RESOURCES_PATH",
       "label": "Prepared game files path",
-      "description": "Absolute path visible to the panel (inside its container or a mounted volume) to a prepared Minecraft 26.3 folder. Leave empty to use the archive URL.",
+      "description": "Absolute path visible to the panel (inside its container or a mounted volume) to a prepared Minecraft 26.3 folder. Leave empty to use the archive URL or manual upload.",
       "type": "string",
       "default": "",
       "userEditable": true
@@ -63,9 +63,10 @@
     {
       "key": "RESOURCES_URL",
       "label": "Prepared game files archive",
-      "description": "Tarball with the contents of the prepared 26.3 folder. A single top-level folder is stripped. The default is an empty placeholder.",
+      "description": "Tarball with the contents of the prepared 26.3 folder. A single top-level folder is stripped. Leave the default for a path or manual upload; it is a small empty archive.",
       "type": "string",
-      "default": "https://github.com/limeskat/kubek-blueprint-horizon/releases/download/nightly/empty-resources.tar.gz",
+      "default": "https://raw.githubusercontent.com/limeskat/kubek-blueprint-horizon/main/empty-resources.tar.gz",
+      "rules": "url",
       "userEditable": true
     },
     {
@@ -101,12 +102,17 @@
       },
       {
         "type": "exec",
-        "command": "set -eu\nif [ -n \"{{RESOURCES_PATH}}\" ]; then\n  rm -rf resources\n  ln -s \"{{RESOURCES_PATH}}\" resources\n  rm -f resources.tar.gz\nelse\n  shared=../.horizon-resources/26.3\n  mkdir -p \"$shared\"\n  first=$(tar -tzf resources.tar.gz | head -n 1)\n  if [ \"${first#*/}\" != \"$first\" ]; then\n    tar -xzf resources.tar.gz -C \"$shared\" --strip-components=1\n  else\n    tar -xzf resources.tar.gz -C \"$shared\"\n  fi\n  rm -f resources.tar.gz\n  rm -rf resources\n  ln -s \"$shared\" resources\nfi",
+        "command": "set -eu\nif [ -n \"{{RESOURCES_PATH}}\" ]; then\n  rm -rf resources\n  ln -s \"{{RESOURCES_PATH}}\" resources\n  rm -f resources.tar.gz\nelse\n  if [ -L resources ]; then rm -f resources; fi\n  first=$(tar -tzf resources.tar.gz | head -n 1)\n  if [ -n \"$first\" ]; then rm -rf resources; fi\n  mkdir -p resources\n  if [ \"${first#*/}\" != \"$first\" ]; then\n    tar -xzf resources.tar.gz -C resources --strip-components=1\n  else\n    tar -xzf resources.tar.gz -C resources\n  fi\n  rm -f resources.tar.gz\n  if [ -f resources/horizon-resources.json ]; then\n    shared=../.horizon-resources/{{SERVER_ID}}\n    staging=$shared.new\n    rm -rf \"$staging\"\n    mkdir -p \"$(dirname \"$staging\")\"\n    mv resources \"$staging\"\n    rm -rf \"$shared\"\n    mv \"$staging\" \"$shared\"\n    ln -s \"$shared\" resources\n  fi\nfi",
         "timeoutSec": 600
       },
       {
+        "type": "writeFile",
+        "path": ".horizon-world",
+        "content": "{{WORLD_NAME}}"
+      },
+      {
         "type": "exec",
-        "command": "if [ ! -f server.toml ]; then\n  WL=--whitelist\n  if [ \"{{ENABLE_WHITELIST}}\" = \"false\" ]; then WL=--no-whitelist; fi\n  OM=--offline\n  if [ \"{{ONLINE_MODE}}\" = \"true\" ]; then OM=; fi\n  ./horizon-server init --eula $OM $WL --port {{SERVER_PORT}} --world \"{{WORLD_NAME}}\" --yes\nfi",
+        "command": "set -eu\nif [ ! -f server.toml ]; then\n  world=$(cat .horizon-world)\n  case \"$world\" in\n    \"\"|*/*|*..*) echo \"Invalid world name\"; exit 1 ;;\n  esac\n  if [ \"$(printf '%s' \"$world\" | wc -l)\" -ne 0 ]; then echo \"Invalid world name\"; exit 1; fi\n  printf '%s' \"$world\" | grep -Eq '^[A-Za-z0-9._ -]{1,32}$' || { echo \"Invalid world name\"; exit 1; }\n  WL=--whitelist\n  if [ \"{{ENABLE_WHITELIST}}\" = \"false\" ]; then WL=--no-whitelist; fi\n  OM=--offline\n  if [ \"{{ONLINE_MODE}}\" = \"true\" ]; then OM=; fi\n  ./horizon-server init --eula $OM $WL --port {{SERVER_PORT}} --world \"$world\" --yes\nfi\nrm -f .horizon-world",
         "timeoutSec": 300
       }
     ]
@@ -126,8 +132,7 @@
       "Preparing level"
     ],
     "running": ["Done \\([0-9.]+s\\)!"],
-    "stopping": ["Stopping the server", "System chat: Stopping"],
-    "crash": ["no prepared game files"]
+    "stopping": ["Stopping the server", "System chat: Stopping"]
   },
   "query": {
     "protocol": "minecraft-java",

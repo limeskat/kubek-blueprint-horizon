@@ -1,0 +1,10 @@
+This package includes the Horizon icon from the Horizon project:
+
+  packaging/icons/hicolor/256x256/apps/horizon.png
+  Copyright (c) 2026 Ludovic Marie and the Horizon contributors
+  MIT License, see HORIZON-LICENSE
+
+The blueprint code is Copyright (c) 2026 limeskat, MIT License, see LICENSE.
+
+Horizon itself is MIT-licensed. Minecraft's game files are not included; the
+user prepares them from their own copy of Minecraft 26.3.

@@ -10,12 +10,16 @@ on:
       - ".github/workflows/build-arm64.yml"
       - "blueprint.json"
       - "versions.ts"
+      - "icon.png"
+      - "LICENSE"
+      - "NOTICE"
+      - "HORIZON-LICENSE"
       - "package.json"
       - "package-lock.json"
       - "scripts/package.sh"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: horizon-release
@@ -28,6 +32,8 @@ jobs:
     steps:
       - name: Check out the blueprint repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install Node
         uses: actions/setup-node@v4
@@ -68,6 +74,8 @@ jobs:
 
       - name: Check out the blueprint repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Check out Horizon nightly
         uses: actions/checkout@v4
@@ -76,6 +84,7 @@ jobs:
           ref: nightly
           path: horizon
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Record the Horizon commit
         id: commit
@@ -103,8 +112,7 @@ jobs:
           cp horizon/LICENSE "$out/LICENSE"
           cp horizon/research-lock.json "$out/research-lock.json"
           tar -czf dist/horizon-server-linux-aarch64.tar.gz -C dist horizon-server-linux-aarch64
-          tar -czf dist/empty-resources.tar.gz -T /dev/null
-          ls -lh dist/horizon-server-linux-aarch64.tar.gz dist/empty-resources.tar.gz
+          ls -lh dist/horizon-server-linux-aarch64.tar.gz
           file "$out/horizon-engine" "$out/horizon-server"
 
       - name: Upload the server archive
@@ -118,6 +126,8 @@ jobs:
     name: Publish the nightly release
     needs: [blueprint, arm64]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download the blueprint
         uses: actions/download-artifact@v4
@@ -145,12 +155,9 @@ jobs:
           files: |
             dist/horizon.kbp
             dist/horizon-server-linux-aarch64.tar.gz
-            dist/empty-resources.tar.gz
           body: |
             Linux ARM64 build of Horizon, from the gerdaroot/Horizon-Offline-Launcher
             `nightly` source at commit `${{ needs.arm64.outputs.sha }}`.
 
             `horizon.kbp` is the Kubek server-type package.
             `horizon-server-linux-aarch64.tar.gz` is the server it downloads on ARM64.
-            `empty-resources.tar.gz` is the placeholder used when no prepared
-            Minecraft 26.3 archive is supplied.

@@ -4,8 +4,8 @@ A [Kubek](https://github.com/Seeroy/kubek-minecraft-dashboard) server-type bluep
 [Horizon](https://github.com/gerdaroot/Horizon-Offline-Launcher), the Rust Minecraft 26.3
 server used with **Horizon-Offline-Launcher**.
 
-The package is `dist/horizon.kbp` (a zip of `blueprint.json`, `versions.ts`, `icon.png`).
-Install it from Kubek's **Server Types** page.
+The package is `dist/horizon.kbp` (a zip of the manifest, resolver, icon and license
+notices). Install it from Kubek's **Server Types** page.
 
 ## Quick start
 
@@ -14,7 +14,8 @@ Install it from Kubek's **Server Types** page.
 2. Download `horizon.kbp` from that release (or build it locally).
 3. In Kubek: **Server Types → upload** `horizon.kbp`.
 4. Create a server: keep **Horizon build = nightly**, set the world name, and point
-   **Prepared game files** at your prepared 26.3 folder (see below).
+   **Prepared game files** at your prepared 26.3 folder, or leave the default archive and
+   upload the files into `resources/` after creation (see below).
 5. Start it, open the console, and run `whitelist add <your name>` and `op <your name>`.
 
 ## What it does
@@ -44,7 +45,7 @@ horizon-prepare --prepare --server-jar /path/to/26.3-server.jar
 ```
 
 or use the Prepare button in Horizon-Offline-Launcher. Then give the Kubek host the folder
-in one of three ways:
+in one of these ways:
 
 1. **`RESOURCES_PATH`** (best when Kubek runs on the host): copy the prepared `26.3` folder
    to a path the panel can see, for example `/srv/horizon/26.3`, and enter that absolute path
@@ -56,17 +57,19 @@ in one of three ways:
    tar -czf horizon-26.3.tar.gz -C /path/to/26.3 .
    ```
    Or it may contain a single top-level folder (for example `26.3/`); that folder is
-   stripped automatically. The blueprint extracts it to `.horizon-resources/26.3` next to
-   the server folders and symlinks it as `resources/`, so Kubek backups skip it (symlinks
-   are not followed).
+   stripped automatically. The blueprint moves it to a per-server
+   `.horizon-resources/<server-id>` folder next to the server folders and symlinks it as
+   `resources/`, so Kubek backups skip it (symlinks are not followed).
+3. **Manual upload** (fallback): leave the default archive, create the server, then upload
+   the prepared files into its `resources/` folder with Kubek's file manager. The default
+   empty archive leaves `resources/` as a real, empty directory for this. These files are
+   inside the server folder and **are included in backups**; use option 1 or 2 for a large
+   server.
 
-Both options keep the ~600 MB of game files outside the server folder, so backups stay
-small. If neither is set, the placeholder empty archive creates an empty shared resources
-folder; the server starts only after you provide the real files and set one of the options.
-
-The default `RESOURCES_URL` points at `empty-resources.tar.gz` in this repository's
-`nightly` release. On a fresh repository, run the workflow once before installing the
-blueprint, otherwise that placeholder asset does not exist yet.
+Options 1 and 2 keep the ~600 MB of game files outside the server folder, so backups stay
+small. The default `RESOURCES_URL` is a 45-byte empty tarball in this repository, so it works
+without a release. The ARM64 server asset still comes from the `nightly` release, so run the
+workflow once before installing on ARM64.
 
 ## Create-form options
 
@@ -76,8 +79,8 @@ blueprint, otherwise that placeholder asset does not exist yet.
 | World name | `world` | Passed to `horizon-server init --world`. |
 | Whitelist only | on | Offline mode accepts any name, so keep this on for a public VPS. |
 | Online mode | off | Off for Horizon-Offline-Launcher; on only for official Minecraft clients. |
-| Prepared game files path | empty | Absolute host path to the prepared `26.3` folder. |
-| Prepared game files archive | empty placeholder | Tarball with the prepared files. |
+| Prepared game files path | empty | Absolute path visible to the panel to the prepared `26.3` folder. |
+| Prepared game files archive | small empty archive | Optional tarball URL with the prepared files. |
 | Custom server archive | empty | Override the download with your own Linux tarball. |
 
 After the first start, add players from the console:
@@ -103,8 +106,9 @@ npm run typecheck
 npm run package     # writes dist/horizon.kbp
 ```
 
-The `.kbp` contains only `blueprint.json`, `versions.ts` and `icon.png`. `versions.ts` is
-typed against `@kubekpanel/blueprint-sdk` 0.4.x and runs in Kubek's resolver loader.
+The `.kbp` contains `blueprint.json`, `versions.ts`, `icon.png`, `LICENSE`, `NOTICE` and
+`HORIZON-LICENSE`. `versions.ts` is typed against `@kubekpanel/blueprint-sdk` 0.4.x and runs
+in Kubek's resolver loader.
 
 ## Build workflow
 
@@ -116,8 +120,7 @@ typed against `@kubekpanel/blueprint-sdk` 0.4.x and runs in Kubek's resolver loa
 - It checks out `gerdaroot/Horizon-Offline-Launcher` at `nightly`.
 - It builds `horizon-client` with `--no-default-features` (the headless engine) and
   `horizon-server`, exactly as Horizon's server Dockerfile does.
-- It publishes `horizon-server-linux-aarch64.tar.gz` and `empty-resources.tar.gz` to the
-  `nightly` prerelease.
+- It publishes `horizon-server-linux-aarch64.tar.gz` to the `nightly` prerelease.
 
 The workflow needs a **public** repository, because GitHub's ARM64 hosted runners are free
 for public repositories.
@@ -125,8 +128,9 @@ for public repositories.
 ## Notes and limits
 
 - **Do not run `horizon-server update`.** The bundled updater still points at the deleted
-  `horizon-rust/horizon` repository. Update by creating the server again in Kubek with a
-  newer build.
+  `horizon-rust/horizon` repository. Stop the server and use **Change Core** with the same
+  blueprint and `nightly` build; Kubek keeps `server.toml` and the worlds and reinstalls the
+  binaries.
 - The ARM64 build is rebuilt from the moving `nightly` source; upstream x86_64 builds and
   this ARM64 build can be a few commits apart.
 - Prepared game files are tied to Minecraft 26.3 and to a resources schema. If Horizon
@@ -136,5 +140,6 @@ for public repositories.
 ## License
 
 The blueprint code is MIT. The icon is Horizon's `packaging/icons/hicolor/256x256` asset from
-the MIT-licensed Horizon repository. Horizon itself is MIT-licensed; Minecraft assets are
-not included.
+the MIT-licensed Horizon repository. The `.kbp` includes `LICENSE`, `NOTICE` and
+`HORIZON-LICENSE` so both notices travel with the package. Horizon itself is MIT-licensed;
+Minecraft assets are not included.
