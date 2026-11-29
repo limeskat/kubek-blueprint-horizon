@@ -62,26 +62,9 @@
       "userEditable": true
     },
     {
-      "key": "RESOURCES_PATH",
-      "label": "Prepared game files path",
-      "description": "Absolute path visible to the panel (inside its container or a mounted volume) to a prepared Minecraft 26.3 folder. Leave empty to use the archive URL or manual upload.",
-      "type": "string",
-      "default": "",
-      "userEditable": true
-    },
-    {
-      "key": "RESOURCES_URL",
-      "label": "Prepared game files archive",
-      "description": "Tarball with the contents of the prepared 26.3 folder. A single top-level folder is stripped. Leave the default for a path or manual upload; it is a small empty archive.",
-      "type": "string",
-      "default": "https://raw.githubusercontent.com/limeskat/kubek-blueprint-horizon/main/empty-resources.tar.gz",
-      "rules": "url",
-      "userEditable": true
-    },
-    {
       "key": "ARCHIVE_URL",
       "label": "Custom server archive",
-      "description": "Optional Linux tarball for this CPU. Overrides the automatic download; the archive may have one top-level folder.",
+      "description": "Optional Linux tarball for this CPU. Overrides the automatic download; it must include horizon-prepare and research-lock.json, and may have one top-level folder.",
       "type": "string",
       "default": "",
       "userEditable": true
@@ -105,14 +88,19 @@
         "timeoutSec": 300
       },
       {
-        "type": "download",
-        "url": "{{RESOURCES_URL}}",
-        "dest": "resources.tar.gz"
+        "type": "template",
+        "src": "scripts/auto-prepare.sh",
+        "dest": "scripts/auto-prepare.sh"
+      },
+      {
+        "type": "chmod",
+        "path": "scripts/auto-prepare.sh",
+        "mode": "755"
       },
       {
         "type": "exec",
-        "command": "set -eu\nrm -f resources.list\nif [ -n \"{{RESOURCES_PATH}}\" ]; then\n  if [ ! -d \"{{RESOURCES_PATH}}\" ]; then\n    echo \"Prepared game files path not found: {{RESOURCES_PATH}}\"\n    exit 1\n  fi\n  ln -sfn \"{{RESOURCES_PATH}}\" resources.new\n  rm -rf resources\n  mv resources.new resources\n  rm -f resources.tar.gz\n  exit 0\nfi\n\ntar -tzf resources.tar.gz > resources.list\nfirst=$(head -n 1 resources.list)\nrm -f resources.list\nif [ -z \"$first\" ]; then\n  if [ -L resources ]; then rm -f resources; fi\n  mkdir -p resources\n  rm -f resources.tar.gz\n  exit 0\nfi\n\nshared=../.horizon-resources/{{SERVER_ID}}\nstaging=$shared.new\nbackup=$shared.old\nrm -rf \"$staging\"\nmkdir -p \"$staging\"\nif [ \"${first#*/}\" != \"$first\" ]; then\n  tar -xzf resources.tar.gz -C \"$staging\" --strip-components=1\nelse\n  tar -xzf resources.tar.gz -C \"$staging\"\nfi\nfor f in horizon-resources.json facts.json block-tags.json registries.json commands.json; do\n  if [ ! -f \"$staging/$f\" ]; then\n    echo \"Resources archive is incomplete: missing $f\"\n    exit 1\n  fi\ndone\nif [ ! -d \"$staging/assets/minecraft/font\" ] || [ ! -d \"$staging/assets/minecraft/textures\" ]; then\n  echo \"Resources archive is incomplete: missing assets/minecraft/font or textures\"\n  exit 1\nfi\nrm -rf \"$backup\"\nif [ -e \"$shared\" ] || [ -L \"$shared\" ]; then mv \"$shared\" \"$backup\"; fi\nif ! mv \"$staging\" \"$shared\"; then\n  if [ -e \"$backup\" ] || [ -L \"$backup\" ]; then mv \"$backup\" \"$shared\"; fi\n  exit 1\nfi\nrm -rf \"$backup\"\nif [ -L resources ] && [ \"$(readlink resources)\" = \"$shared\" ]; then\n  :\nelse\n  ln -sfn \"$shared\" resources.new\n  rm -rf resources\n  mv resources.new resources\nfi\nrm -f resources.tar.gz\n",
-        "timeoutSec": 600
+        "command": "chmod +x scripts/auto-prepare.sh\nbash scripts/auto-prepare.sh",
+        "timeoutSec": 7200
       },
       {
         "type": "writeFile",

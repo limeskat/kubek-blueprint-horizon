@@ -4,8 +4,8 @@ A [Kubek](https://github.com/Seeroy/kubek-minecraft-dashboard) server-type bluep
 [Horizon](https://github.com/gerdaroot/Horizon-Offline-Launcher), the Rust Minecraft 26.3
 server used with **Horizon-Offline-Launcher**.
 
-The package is `dist/horizon.kbp` (a zip of the manifest, resolver, icon and license
-notices). Install it from Kubek's **Server Types** page.
+The package is `dist/horizon.kbp` (a zip of the manifest, resolver, icon, license notices
+and the resource-preparation script). Install it from Kubek's **Server Types** page.
 
 ## Quick start
 
@@ -13,9 +13,9 @@ notices). Install it from Kubek's **Server Types** page.
    the `nightly` release with `horizon.kbp` and the ARM64 server.
 2. Download `horizon.kbp` from that release (or build it locally).
 3. In Kubek: **Server Types → upload** `horizon.kbp`.
-4. Create a server: keep **Horizon build = nightly**, set the world name, and point
-   **Prepared game files** at your prepared 26.3 folder, or leave the default archive and
-   upload the files into `resources/` after creation (see below).
+4. Create a server: keep **Horizon build = nightly** and set the world name. During install
+   Kubek downloads Minecraft 26.3 from Mojang's official servers and prepares Horizon's
+   resources in the server folder (see below).
 5. Start it, open the console, and run `whitelist add <your name>` and `op <your name>`.
 
 ## What it does
@@ -26,6 +26,12 @@ notices). Install it from Kubek's **Server Types** page.
   - **ARM64**: `horizon-server-linux-aarch64.tar.gz` from this repository's `nightly`
     release. Upstream does not publish Linux ARM64 builds; the GitHub Actions workflow in
     `.github/workflows/build-arm64.yml` builds one from the same source on an ARM64 runner.
+- Prepares Minecraft 26.3's game files at install time. `scripts/auto-prepare.sh` downloads
+  the official client jar, server jar, libraries and asset objects directly from Mojang into
+  a temporary folder, runs `horizon-prepare --complete`, and removes the temporary files.
+  No Mojang files are stored in this repository or in the `.kbp`.
+- Reuses Java 25 already installed on the host. Only when no usable Java 25 JDK is found does
+  it download a portable Eclipse Temurin JDK 25 into `/tmp` for the preparation.
 - Runs `horizon-server init` non-interactively (`--eula`, offline by default, your port and
   world) and starts `horizon-server run` in the foreground so Kubek keeps the console and
   process control.
@@ -34,42 +40,34 @@ notices). Install it from Kubek's **Server Types** page.
 - Shows `server.toml` on the config page, and enables the console, backups and files tabs.
 - Queries the Minecraft Java status protocol, so the player count works.
 
-## Before you install: prepared game files
+## Game files: prepared automatically at install
 
-Horizon ships **none of Mojang's files**. The server refuses to boot without a prepared
-Minecraft 26.3 folder (`horizon-resources.json`, `facts.json`, registries, commands, fonts,
-textures; about 600 MB). Prepare it on a computer with Minecraft 26.3 and Java 25:
+Horizon ships **none of Mojang's files**, and neither does this blueprint. The server needs
+a prepared Minecraft 26.3 folder (`horizon-resources.json`, `facts.json`, registries,
+commands, fonts, textures; about 600 MB). Kubek prepares it during the install:
 
-```sh
-horizon-prepare --prepare --server-jar /path/to/26.3-server.jar
-```
+1. `scripts/auto-prepare.sh` checks `resources/horizon-resources.json` and the launcher's
+   `/data/.local/horizon-client/26.3/horizon-resources.json`; if either prepared marker is
+   already there, it exits immediately.
+2. It looks for Java 25 on the host (`JAVA_HOME`, `java` on `PATH`, then common JDK folders).
+   A JDK 25 already installed is reused. If none is available it downloads a portable
+   Eclipse Temurin JDK 25 into a temporary folder under `/tmp`.
+3. It fetches Mojang's version manifest and the official 26.3 version metadata, then the
+   client jar, server jar, required libraries, asset index and asset objects. If Mojang has
+   republished the 26.3 metadata more recently than Horizon's `research-lock.json` accepts,
+   the pinned official copy from `research-lock.json` is used instead.
+4. It runs
+   `./horizon-prepare --prepare --minecraft-dir <temp> --server-jar <temp>/server.jar --java-home <jdk> --output resources --complete`.
+5. The temporary folder, including any portable JDK, is removed on exit. The prepared
+   `resources/` folder stays in the server folder.
 
-or use the Prepare button in Horizon-Offline-Launcher. Then give the Kubek host the folder
-in one of these ways:
+Requirements: network access to Mojang and Adoptium during install, and room for roughly
+1 GB of temporary downloads plus the prepared resources. Because `resources/` is inside
+the server folder, Kubek backups include it. If you already have a prepared folder from
+Horizon-Offline-Launcher at `/data/.local/horizon-client/26.3`, the install reuses it.
 
-1. **`RESOURCES_PATH`** (best when Kubek runs on the host): copy the prepared `26.3` folder
-   to a path the panel can see, for example `/srv/horizon/26.3`, and enter that absolute path
-   in the create form. If Kubek runs in Docker, the path must be inside the container or a
-   mounted volume. The blueprint symlinks it as `resources/` in the server folder.
-2. **`RESOURCES_URL`** (best for a Dockerized panel): host a tarball and enter its URL. The
-   archive may contain the **contents** of `26.3` at its root:
-   ```sh
-   tar -czf horizon-26.3.tar.gz -C /path/to/26.3 .
-   ```
-   Or it may contain a single top-level folder (for example `26.3/`); that folder is
-   stripped automatically. The blueprint moves it to a per-server
-   `.horizon-resources/<server-id>` folder next to the server folders and symlinks it as
-   `resources/`, so Kubek backups skip it (symlinks are not followed).
-3. **Manual upload** (fallback): leave the default archive, create the server, then upload
-   the prepared files into its `resources/` folder with Kubek's file manager. The default
-   empty archive leaves `resources/` as a real, empty directory for this. These files are
-   inside the server folder and **are included in backups**; use option 1 or 2 for a large
-   server.
-
-Options 1 and 2 keep the ~600 MB of game files outside the server folder, so backups stay
-small. The default `RESOURCES_URL` is a 45-byte empty tarball in this repository, so it works
-without a release. The ARM64 server asset still comes from the `nightly` release, so run the
-workflow once before installing on ARM64.
+The ARM64 server asset comes from this repository's `nightly` release, so run the workflow
+once before installing on ARM64.
 
 ## Create-form options
 
@@ -79,8 +77,6 @@ workflow once before installing on ARM64.
 | World name | `world` | Passed to `horizon-server init --world`. |
 | Whitelist only | on | Offline mode accepts any name, so keep this on for a public VPS. |
 | Online mode | off | Off for Horizon-Offline-Launcher; on only for official Minecraft clients. |
-| Prepared game files path | empty | Absolute path visible to the panel to the prepared `26.3` folder. |
-| Prepared game files archive | small empty archive | Optional tarball URL with the prepared files. |
 | Custom server archive | empty | Override the download with your own Linux tarball. |
 
 After the first start, add players from the console:
@@ -106,9 +102,10 @@ npm run typecheck
 npm run package     # writes dist/horizon.kbp
 ```
 
-The `.kbp` contains `blueprint.json`, `versions.ts`, `icon.png`, `LICENSE`, `NOTICE` and
-`HORIZON-LICENSE`. `versions.ts` is typed against `@kubekpanel/blueprint-sdk` 0.4.x and runs
-in Kubek's resolver loader.
+The `.kbp` contains `blueprint.json`, `versions.ts`, `icon.png`, `LICENSE`, `NOTICE`,
+`HORIZON-LICENSE` and `scripts/auto-prepare.sh`. `versions.ts` is typed against
+`@kubekpanel/blueprint-sdk` 0.4.x and runs in Kubek's resolver loader. Kubek extracts the
+package and copies the script with a `template` install step before running it.
 
 ## Build workflow
 
@@ -118,8 +115,11 @@ in Kubek's resolver loader.
   keeps the binary compatible with Ubuntu 22.04+ and Debian 12+ (newer runners would
   require a newer glibc).
 - It checks out `gerdaroot/Horizon-Offline-Launcher` at `nightly`.
-- It builds `horizon-client` with `--no-default-features` (the headless engine) and
-  `horizon-server`, exactly as Horizon's server Dockerfile does.
+- It builds `horizon-client` with `--no-default-features` (the headless engine),
+  `horizon-server` and `horizon-prepare`, as Horizon's server packaging does.
+- It bundles the three binaries with `research-lock.json`, `LICENSE`, Horizon's exporter
+  source tree and `crates/horizon-prepare` (which `horizon-prepare` hashes when it compiles
+  the exporter bundle with Java 25).
 - It publishes `horizon-server-linux-aarch64.tar.gz` to the `nightly` prerelease.
 
 The workflow needs a **public** repository, because GitHub's ARM64 hosted runners are free

@@ -16,7 +16,8 @@ on:
       - "HORIZON-LICENSE"
       - "package.json"
       - "package-lock.json"
-      - "scripts/package.sh"
+      - "scripts/**"
+      - ".github/workflows/build-arm64.yml"
 
 permissions:
   contents: read
@@ -88,13 +89,14 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Build the headless engine and the server
+      - name: Build the headless engine, the server and the preparer
         working-directory: horizon
         env:
           CARGO_BUILD_JOBS: "4"
         run: |
           cargo build --release --locked -p horizon-client --no-default-features --bin horizon-client
           cargo build --release --locked -p horizon-server --bin horizon-server
+          cargo build --release --locked -p horizon-prepare --bin horizon-prepare
 
       - name: Package the server archive
         run: |
@@ -104,11 +106,18 @@ jobs:
           mkdir -p "$out"
           cp "$src/horizon-client" "$out/horizon-engine"
           cp "$src/horizon-server" "$out/horizon-server"
+          cp "$src/horizon-prepare" "$out/horizon-prepare"
           cp horizon/LICENSE "$out/LICENSE"
           cp horizon/research-lock.json "$out/research-lock.json"
+          # horizon-prepare checks its exporter bundle against these sources and
+          # compiles them with Java 25 when the archive ships no exporters/.
+          mkdir -p "$out/mods/horizon/src/test" "$out/crates"
+          cp -R horizon/mods/horizon/src/test/java "$out/mods/horizon/src/test/"
+          cp -R horizon/crates/horizon-prepare "$out/crates/"
           tar -czf dist/horizon-server-linux-aarch64.tar.gz -C dist horizon-server-linux-aarch64
           ls -lh dist/horizon-server-linux-aarch64.tar.gz
-          file "$out/horizon-engine" "$out/horizon-server"
+          tar -tzf dist/horizon-server-linux-aarch64.tar.gz | grep -E '/(horizon-server|horizon-engine|horizon-prepare|research-lock.json)$'
+          file "$out/horizon-engine" "$out/horizon-server" "$out/horizon-prepare"
 
       - name: Upload the server archive
         uses: actions/upload-artifact@v4
