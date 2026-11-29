@@ -1,6 +1,6 @@
 {
   "name": "kubek-blueprint-horizon",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Kubek blueprint for Horizon (Minecraft 26.3 in Rust), with an ARM64 build",
