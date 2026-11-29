@@ -120,7 +120,10 @@ package and copies the script with a `template` install step before running it.
 - It bundles the three binaries with `research-lock.json`, `LICENSE`, Horizon's exporter
   source tree and `crates/horizon-prepare` (which `horizon-prepare` hashes when it compiles
   the exporter bundle with Java 25).
-- It publishes `horizon-server-linux-aarch64.tar.gz` to the `nightly` prerelease.
+- It publishes `horizon-server-linux-aarch64.tar.gz` to the `nightly` prerelease on
+  branch pushes and the schedule.
+- Pushing a `v*` tag publishes the same files as a stable, latest release named after the
+  tag (for example `v1.1.0`).
 
 The workflow needs a **public** repository, because GitHub's ARM64 hosted runners are free
 for public repositories.

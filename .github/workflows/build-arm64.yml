@@ -6,6 +6,7 @@ on:
     - cron: "0 3 * * 1"
   push:
     branches: [main]
+    tags: ["v*"]
     paths:
       - ".github/workflows/build-arm64.yml"
       - "blueprint.json"
@@ -17,13 +18,12 @@ on:
       - "package.json"
       - "package-lock.json"
       - "scripts/**"
-      - ".github/workflows/build-arm64.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: horizon-release
+  group: horizon-release-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -127,12 +127,32 @@ jobs:
           if-no-files-found: error
 
   release:
-    name: Publish the nightly release
+    name: Publish the release
     needs: [blueprint, arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - name: Select the release channel
+        id: channel
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            {
+              echo "tag=${GITHUB_REF_NAME}"
+              echo "title=Horizon ${GITHUB_REF_NAME}"
+              echo "prerelease=false"
+              echo "latest=true"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "tag=nightly"
+              echo "title=Horizon ARM64 nightly"
+              echo "prerelease=true"
+              echo "latest=false"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Download the blueprint
         uses: actions/download-artifact@v4
         with:
@@ -148,13 +168,13 @@ jobs:
       - name: List the release files
         run: ls -lh dist
 
-      - name: Create or update the nightly release
+      - name: Create or update the release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: nightly
-          name: Horizon ARM64 nightly
-          prerelease: true
-          make_latest: false
+          tag_name: ${{ steps.channel.outputs.tag }}
+          name: ${{ steps.channel.outputs.title }}
+          prerelease: ${{ steps.channel.outputs.prerelease }}
+          make_latest: ${{ steps.channel.outputs.latest }}
           overwrite_files: true
           files: |
             dist/horizon.kbp
