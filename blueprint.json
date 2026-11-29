@@ -1,0 +1,155 @@
+{
+  "manifestVersion": 1,
+  "id": "io.github.limeskat.horizon",
+  "name": "Horizon (Minecraft 26.3 Rust)",
+  "shortName": "Horizon",
+  "description": "Horizon's native Minecraft 26.3 server, ready for Horizon-Offline-Launcher clients. Includes an ARM64 build built by GitHub Actions.",
+  "game": "minecraft",
+  "gameName": "Minecraft",
+  "icon": "icon.png",
+  "author": {
+    "name": "limeskat",
+    "url": "https://github.com/limeskat"
+  },
+  "version": "1.0.0",
+  "tags": ["minecraft", "horizon", "rust", "offline"],
+  "engines": {
+    "kubek": ">=4.1.0"
+  },
+  "platforms": ["linux"],
+  "runtime": {
+    "kind": "native"
+  },
+  "variables": [
+    {
+      "key": "GAME_VERSION",
+      "label": "Horizon build",
+      "type": "enum",
+      "options": { "from": "versions" },
+      "rules": "required",
+      "userEditable": true
+    },
+    {
+      "key": "WORLD_NAME",
+      "label": "World name",
+      "type": "string",
+      "default": "world",
+      "userEditable": true
+    },
+    {
+      "key": "ENABLE_WHITELIST",
+      "label": "Whitelist only",
+      "description": "Offline mode lets anyone use any name. Keep this on unless the server is on a private network.",
+      "type": "boolean",
+      "default": true,
+      "userEditable": true
+    },
+    {
+      "key": "ONLINE_MODE",
+      "label": "Online mode (Mojang accounts)",
+      "description": "Off for Horizon-Offline-Launcher. On only allows official clients.",
+      "type": "boolean",
+      "default": false,
+      "userEditable": true
+    },
+    {
+      "key": "RESOURCES_PATH",
+      "label": "Prepared game files path",
+      "description": "Absolute path on the panel host to a prepared Minecraft 26.3 folder. Leave empty to use the archive URL or a resources/ folder in the server.",
+      "type": "string",
+      "default": "",
+      "userEditable": true
+    },
+    {
+      "key": "RESOURCES_URL",
+      "label": "Prepared game files archive",
+      "description": "Tarball with the contents of the prepared 26.3 folder at its root. The default is an empty placeholder.",
+      "type": "string",
+      "default": "https://github.com/limeskat/kubek-blueprint-horizon/releases/download/nightly/empty-resources.tar.gz",
+      "rules": "url",
+      "userEditable": true
+    },
+    {
+      "key": "ARCHIVE_URL",
+      "label": "Custom server archive",
+      "description": "Optional Linux tarball for this CPU. Overrides the automatic download; the archive may have one top-level folder.",
+      "type": "string",
+      "default": "",
+      "userEditable": true
+    }
+  ],
+  "versions": {
+    "kind": "resolver",
+    "module": "versions.ts"
+  },
+  "install": {
+    "runIn": "host",
+    "steps": [
+      {
+        "type": "download",
+        "url": "{{DOWNLOAD_URL}}",
+        "dest": "horizon-server.tar.gz"
+      },
+      {
+        "type": "exec",
+        "command": "set -eu\nfirst=$(tar -tzf horizon-server.tar.gz | head -n 1)\nif [ \"${first#*/}\" != \"$first\" ]; then\n  tar -xzf horizon-server.tar.gz --strip-components=1\nelse\n  tar -xzf horizon-server.tar.gz\nfi\nrm -f horizon-server.tar.gz\nchmod +x horizon-server horizon-engine horizon-prepare 2>/dev/null || true\nif [ -f horizon-client ] && [ ! -e horizon-engine ]; then mv horizon-client horizon-engine; fi",
+        "timeoutSec": 300
+      },
+      {
+        "type": "download",
+        "url": "{{RESOURCES_URL}}",
+        "dest": "resources.tar.gz"
+      },
+      {
+        "type": "exec",
+        "command": "set -eu\nif [ -n \"{{RESOURCES_PATH}}\" ]; then\n  rm -rf resources\n  ln -s \"{{RESOURCES_PATH}}\" resources\n  rm -f resources.tar.gz\nelse\n  mkdir -p resources\n  tar -xzf resources.tar.gz -C resources\n  rm -f resources.tar.gz\n  if [ ! -f resources/horizon-resources.json ]; then\n    found=$(find resources -maxdepth 3 -name horizon-resources.json -print -quit)\n    if [ -n \"$found\" ]; then\n      sub=$(dirname \"$found\")\n      cp -a \"$sub\"/. resources/\n      case \"$sub\" in resources/*) rm -rf \"$sub\" ;; esac\n    fi\n  fi\nfi",
+        "timeoutSec": 600
+      },
+      {
+        "type": "exec",
+        "command": "if [ ! -f server.toml ]; then\n  WL=--whitelist\n  if [ \"{{ENABLE_WHITELIST}}\" = \"false\" ]; then WL=--no-whitelist; fi\n  OM=--offline\n  if [ \"{{ONLINE_MODE}}\" = \"true\" ]; then OM=; fi\n  ./horizon-server init --eula $OM $WL --port {{SERVER_PORT}} --world \"{{WORLD_NAME}}\" --yes\nfi",
+        "timeoutSec": 300
+      }
+    ]
+  },
+  "startup": {
+    "command": "./horizon-server run",
+    "stop": {
+      "type": "command",
+      "value": "stop",
+      "timeoutSec": 180
+    }
+  },
+  "detection": {
+    "starting": [
+      "Horizon: resources loaded",
+      "Starting minecraft server version",
+      "Preparing level"
+    ],
+    "running": ["Done \\([0-9.]+s\\)!"],
+    "stopping": ["Stopping the server", "System chat: Stopping"],
+    "crash": ["no prepared game files"]
+  },
+  "query": {
+    "protocol": "minecraft-java",
+    "port": { "fromVariable": "SERVER_PORT" }
+  },
+  "ports": [
+    {
+      "key": "game",
+      "label": "Game",
+      "default": 25565,
+      "protocol": "tcp",
+      "env": "SERVER_PORT",
+      "primary": true
+    }
+  ],
+  "configFiles": [
+    {
+      "path": "server.toml",
+      "parser": "toml",
+      "label": "Server Settings"
+    }
+  ],
+  "features": ["console", "backups", "files"]
+}
