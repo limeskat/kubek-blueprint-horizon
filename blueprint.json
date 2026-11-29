@@ -112,7 +112,7 @@
       },
       {
         "type": "exec",
-        "command": "set -eu\nif [ ! -f server.toml ]; then\n  world=$(cat .horizon-world)\n  case \"$world\" in\n    \"\"|*/*|*..*) echo \"Invalid world name\"; exit 1 ;;\n  esac\n  if [ \"$(printf '%s' \"$world\" | wc -l)\" -ne 0 ]; then echo \"Invalid world name\"; exit 1; fi\n  printf '%s' \"$world\" | grep -Eq '^[A-Za-z0-9._ -]{1,32}$' || { echo \"Invalid world name\"; exit 1; }\n  WL=--whitelist\n  if [ \"{{ENABLE_WHITELIST}}\" = \"false\" ]; then WL=--no-whitelist; fi\n  OM=--offline\n  if [ \"{{ONLINE_MODE}}\" = \"true\" ]; then OM=; fi\n  ./horizon-server init --eula $OM $WL --port {{SERVER_PORT}} --world \"$world\" --yes\nfi\nrm -f .horizon-world",
+        "command": "set -eu\nif [ ! -f server.toml ]; then\n  world=$(cat .horizon-world)\n  rm -f .horizon-world\n  case \"$world\" in\n    \"\"|*/*|*..*) echo \"Invalid world name\"; exit 1 ;;\n  esac\n  if [ \"$(printf '%s' \"$world\" | wc -l)\" -ne 0 ]; then echo \"Invalid world name\"; exit 1; fi\n  printf '%s' \"$world\" | grep -Eq '^[A-Za-z0-9._ -]{1,32}$' || { echo \"Invalid world name\"; exit 1; }\n  WL=--whitelist\n  if [ \"{{ENABLE_WHITELIST}}\" = \"false\" ]; then WL=--no-whitelist; fi\n  OM=--offline\n  if [ \"{{ONLINE_MODE}}\" = \"true\" ]; then OM=; fi\n  ./horizon-server init --eula $OM $WL --port {{SERVER_PORT}} --world \"$world\" --yes\nfi\nrm -f .horizon-world",
         "timeoutSec": 300
       }
     ]
