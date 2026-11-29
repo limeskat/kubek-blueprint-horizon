@@ -12,7 +12,7 @@ const ARM_RELEASES =
 // Upstream publishes the headless Linux x86_64 archive on its release tags.
 // There is no Linux ARM64 archive upstream, so this repo's GitHub Actions
 // workflow builds one from the same source and publishes it under `nightly`.
-const X64_VERSIONS = ["nightly", "v0.2.97.1", "v0.2.97"];
+const VERSIONS = ["nightly"];
 
 const resolver: VersionResolver = {
   async listVersions(ctx): Promise<VersionEntry[]> {
@@ -20,7 +20,7 @@ const resolver: VersionResolver = {
     if (ctx.platform.arch === "arm64") {
       return [{ id: "nightly", label: "Nightly (ARM64 build)" }];
     }
-    return X64_VERSIONS.map((id) => ({
+    return VERSIONS.map((id) => ({
       id,
       label: id === "nightly" ? "Nightly (latest)" : id,
     }));
@@ -47,7 +47,7 @@ const resolver: VersionResolver = {
     if (ctx.platform.arch !== "x64") {
       throw new Error(`Horizon has no Linux build for ${ctx.platform.arch}`);
     }
-    if (!X64_VERSIONS.includes(version)) {
+    if (!VERSIONS.includes(version)) {
       throw new Error(`Unknown Horizon version: ${version}`);
     }
     return {

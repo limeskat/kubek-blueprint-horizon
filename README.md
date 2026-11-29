@@ -11,7 +11,7 @@ Install it from Kubek's **Server Types** page.
 
 - Downloads Horizon's headless server for the panel's CPU:
   - **x86_64**: `horizon-server-linux-x86_64.tar.gz` from the
-    `gerdaroot/Horizon-Offline-Launcher` release you pick.
+    `gerdaroot/Horizon-Offline-Launcher` nightly release.
   - **ARM64**: `horizon-server-linux-aarch64.tar.gz` from this repository's `nightly`
     release. Upstream does not publish Linux ARM64 builds; the GitHub Actions workflow in
     `.github/workflows/build-arm64.yml` builds one from the same source on an ARM64 runner.
@@ -56,7 +56,7 @@ blueprint, otherwise that placeholder asset does not exist yet.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| Horizon build | nightly | x86_64 also offers `v0.2.97.1` and `v0.2.97`. ARM64 is nightly only. |
+| Horizon build | nightly | Only the moving `nightly` build is offered. |
 | World name | `world` | Passed to `horizon-server init --world`. |
 | Whitelist only | on | Offline mode accepts any name, so keep this on for a public VPS. |
 | Online mode | off | Off for Horizon-Offline-Launcher; on only for official Minecraft clients. |
@@ -88,7 +88,7 @@ npm run package     # writes dist/horizon.kbp
 ```
 
 The `.kbp` contains only `blueprint.json`, `versions.ts` and `icon.png`. `versions.ts` is
-typed against `@kubekpanel/blueprint-sdk` 0.5.x and runs in Kubek's resolver loader.
+typed against `@kubekpanel/blueprint-sdk` 0.4.x and runs in Kubek's resolver loader.
 
 ## ARM64 build workflow
 
