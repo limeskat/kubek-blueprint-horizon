@@ -16,9 +16,11 @@ ROOT_FILES = (
     "LICENSE",
     "NOTICE",
     "HORIZON-LICENSE",
+    "HORIZON-LICENSES/GPL-3.0.txt",
+    "HORIZON-LICENSES/MIT.txt",
 )
 # Kubek's `template` install step reads these from the extracted .kbp.
-RUNTIME_SCRIPTS = ("scripts/auto-prepare.sh",)
+RUNTIME_SCRIPTS = ("scripts/auto-prepare.sh", "scripts/install-server.sh")
 
 with ZipFile("dist/horizon.kbp", "w", ZIP_DEFLATED) as z:
     for name in (*ROOT_FILES, *RUNTIME_SCRIPTS):

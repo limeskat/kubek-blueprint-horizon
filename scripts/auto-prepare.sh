@@ -18,8 +18,23 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVER_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$SERVER_DIR"
 
+# The Horizon programs live in the release `current` points at (the official
+# install layout), or in the server folder itself for older installs.
+HORIZON_ROOT="$SERVER_DIR"
+if [ -e "$SERVER_DIR/current" ]; then
+  HORIZON_ROOT="$(cd "$SERVER_DIR/current" && pwd -P)"
+fi
+
 TMP_ROOT=""
 RESOLVED_JAVA_HOME=""
+
+WGET_HTTPS_ONLY=""
+if command -v wget >/dev/null 2>&1; then
+  case "$(wget --help 2>&1 || true)" in
+    *--https-only*) WGET_HTTPS_ONLY="--https-only" ;;
+  esac
+fi
+export WGET_HTTPS_ONLY
 
 log() {
   printf '[horizon-prepare] %s\n' "$*"
@@ -48,22 +63,45 @@ if resources_complete "./resources"; then
   exit 0
 fi
 
-# A folder prepared by Horizon-Offline-Launcher on this host can be used as is.
-# Horizon also looks in .local/horizon-client/<version> beside the server folder.
-SHARED_RESOURCES="${HORIZON_SHARED_RESOURCES:-/data/.local/horizon-client/${MC_VERSION}}"
-if resources_complete "$SHARED_RESOURCES"; then
-  log "Using the prepared Minecraft ${MC_VERSION} resources in ${SHARED_RESOURCES}."
+# A prepared folder elsewhere on this host can be reused instead of downloaded
+# again. The official installer keeps its game files in
+# game-files/horizon-client/<version> under the user's data folder; older
+# launchers used .local/horizon-client/<version>. HORIZON_SHARED_RESOURCES
+# replaces the whole search with one folder.
+shared_candidates() {
+  if [ -n "${HORIZON_SHARED_RESOURCES:-}" ]; then
+    printf '%s\n' "$HORIZON_SHARED_RESOURCES"
+    return 0
+  fi
+  printf '%s\n' "/data/.local/horizon-client/${MC_VERSION}"
+  printf '%s\n' "${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/horizon/game-files/horizon-client/${MC_VERSION}"
+  printf '%s\n' "${HOME:-/nonexistent}/.local/share/horizon/game-files/horizon-client/${MC_VERSION}"
+}
+
+seen=""
+while IFS= read -r candidate; do
+  [ -n "$candidate" ] || continue
+  case " $seen " in
+    *" $candidate "*) continue ;;
+  esac
+  seen="$seen $candidate"
+  [ -d "$candidate" ] || continue
+  resources_complete "$candidate" || continue
+  candidate="$(cd "$candidate" && pwd -P)"
+  rm -rf "./resources"
+  ln -s "$candidate" "./resources"
+  log "Using the prepared Minecraft ${MC_VERSION} resources in ${candidate}."
   exit 0
-fi
+done <<<"$(shared_candidates)"
 
 if [ -L "./resources" ] && [ ! -e "./resources" ]; then
   rm -f "./resources"
 fi
 
-[ -f "./horizon-prepare" ] || die "horizon-prepare is missing; reinstall the Horizon server first."
-[ -f "./research-lock.json" ] || die "research-lock.json is missing; reinstall the Horizon server first."
-chmod +x ./horizon-prepare 2>/dev/null || true
-[ -x "./horizon-prepare" ] || die "horizon-prepare is not executable."
+[ -f "$HORIZON_ROOT/horizon-prepare" ] || die "horizon-prepare is missing; reinstall the Horizon server first."
+[ -f "$HORIZON_ROOT/research-lock.json" ] || die "research-lock.json is missing; reinstall the Horizon server first."
+chmod +x "$HORIZON_ROOT/horizon-prepare" 2>/dev/null || true
+[ -x "$HORIZON_ROOT/horizon-prepare" ] || die "horizon-prepare is not executable."
 
 # --- Temporary workspace ---------------------------------------------------
 
@@ -109,7 +147,7 @@ consider_java_home() {
 
   # Preparation compiles Horizon's exporter sources unless the archive already
   # ships a matching exporters/ bundle. A JDK is preferred over a bare runtime.
-  if [ -x "$home/bin/javac" ] || [ -f "./exporters/manifest.json" ]; then
+  if [ -x "$home/bin/javac" ] || [ -f "$HORIZON_ROOT/exporters/manifest.json" ]; then
     RESOLVED_JAVA_HOME="$(cd "$home" && pwd -P)"
     return 0
   fi
@@ -145,7 +183,7 @@ try_existing_java() {
 
   # A Java 25 runtime is enough when the server archive already has the
   # precompiled exporter bundle; otherwise download a full JDK below.
-  if [ -n "${RESOLVED_JAVA_RUNTIME_HOME:-}" ] && [ -f "./exporters/manifest.json" ]; then
+  if [ -n "${RESOLVED_JAVA_RUNTIME_HOME:-}" ] && [ -f "$HORIZON_ROOT/exporters/manifest.json" ]; then
     RESOLVED_JAVA_HOME="$RESOLVED_JAVA_RUNTIME_HOME"
     return 0
   fi
@@ -153,20 +191,36 @@ try_existing_java() {
 }
 
 download_file() {
-  local url="$1" dest="$2"
+  local url="$1" dest="$2" attempt=1
   mkdir -p "$(dirname "$dest")"
   case "$url" in
     https://*) ;;
     *) die "Refusing to download a non-HTTPS URL: $url" ;;
   esac
-  if command -v curl >/dev/null 2>&1; then
-    curl -fLsS --retry 4 --retry-delay 2 --retry-connrefused \
-      --connect-timeout 30 --max-time 3600 -o "$dest" "$url"
-  elif command -v wget >/dev/null 2>&1; then
-    wget -q -t 4 -T 30 -O "$dest" "$url"
-  else
+  if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
     die "curl or wget is required to download Minecraft files."
   fi
+
+  # curl/wget retry on their own, but some TLS/proxy drops still end a
+  # transfer. Start the whole download again from a clean file a few times.
+  while [ "$attempt" -le 3 ]; do
+    rm -f "$dest"
+    if command -v curl >/dev/null 2>&1; then
+      if curl -fLsS --proto '=https' --proto-redir '=https' \
+        --retry 4 --retry-delay 2 --retry-connrefused \
+        --connect-timeout 30 --max-time 3600 -o "$dest" "$url"; then
+        return 0
+      fi
+    elif wget -q -t 4 -T 30 ${WGET_HTTPS_ONLY:-} -O "$dest" "$url"; then
+      return 0
+    fi
+    if [ "$attempt" -lt 3 ]; then
+      warn "Download failed (attempt ${attempt}/3): $url; retrying."
+      sleep $((attempt * 2)) || true
+    fi
+    attempt=$((attempt + 1))
+  done
+  die "Could not download $url after 3 attempts."
 }
 
 sha1_of() {
@@ -248,7 +302,7 @@ json_field() {
 # one is not accepted until Horizon updates, so the pinned official copy is used
 # as the fallback.
 LOCK_MANIFEST_SHA1="$(grep -oE '"manifest_sha1"[[:space:]]*:[[:space:]]*"[0-9a-f]{40}"' \
-  ./research-lock.json | head -n 1 | sed -n 's/.*"\([0-9a-f]\{40\}\)"$/\1/p' || true)"
+  "$HORIZON_ROOT/research-lock.json" | head -n 1 | sed -n 's/.*"\([0-9a-f]\{40\}\)"$/\1/p' || true)"
 [ -n "$LOCK_MANIFEST_SHA1" ] ||
   die "research-lock.json does not pin Minecraft ${MC_VERSION} metadata."
 
@@ -268,7 +322,7 @@ else
   warn "Could not fetch Mojang's version manifest; using the pinned metadata."
 fi
 
-if [ -z "$VERSION_SHA1" ] || ! grep -qF "\"$VERSION_SHA1\"" ./research-lock.json; then
+if [ -z "$VERSION_SHA1" ] || ! grep -qF "\"$VERSION_SHA1\"" "$HORIZON_ROOT/research-lock.json"; then
   log "Mojang republished Minecraft ${MC_VERSION} metadata; using research-lock.json's pinned official copy."
   VERSION_SHA1="$LOCK_MANIFEST_SHA1"
   VERSION_URL="https://piston-meta.mojang.com/v1/packages/${VERSION_SHA1}/${MC_VERSION}.json"
@@ -317,15 +371,32 @@ cat >"$FETCH_HELPER" <<'FETCH'
 set -euo pipefail
 IFS=$'\t' read -r url dest sha1 <<< "${1:-}"
 [ -n "$url" ] && [ -n "$dest" ] || { echo "bad download entry" >&2; exit 1; }
+case "$url" in
+  https://*) ;;
+  *) echo "refusing to download a non-HTTPS URL: $url" >&2; exit 1 ;;
+esac
 mkdir -p "$(dirname "$dest")"
 tmp="$dest.part.$$"
 trap 'rm -f "$tmp"' EXIT
-if command -v curl >/dev/null 2>&1; then
-  curl -fLsS --retry 4 --retry-delay 2 --retry-connrefused \
-    --connect-timeout 30 --max-time 900 -o "$tmp" "$url"
-else
-  wget -q -t 4 -T 30 -O "$tmp" "$url"
-fi
+attempt=1
+while :; do
+  rm -f "$tmp"
+  if command -v curl >/dev/null 2>&1; then
+    if curl -fLsS --proto '=https' --proto-redir '=https' \
+      --retry 4 --retry-delay 2 --retry-connrefused \
+      --connect-timeout 30 --max-time 900 -o "$tmp" "$url"; then
+      break
+    fi
+  elif wget -q -t 4 -T 30 ${WGET_HTTPS_ONLY:-} -O "$tmp" "$url"; then
+    break
+  fi
+  if [ "$attempt" -ge 5 ]; then
+    echo "download failed for $url after 5 attempts" >&2
+    exit 1
+  fi
+  sleep $((attempt * 2)) || true
+  attempt=$((attempt + 1))
+done
 if [ -n "$sha1" ]; then
   if command -v sha1sum >/dev/null 2>&1; then
     got="$(sha1sum "$tmp" | awk '{print $1}')"
@@ -420,9 +491,10 @@ log "Minecraft asset objects downloaded."
 
 # --- Prepare ---------------------------------------------------------------
 
-log "Running horizon-prepare (this compiles Horizon's exporters and can take a few minutes)."
-./horizon-prepare \
+log "Running horizon-prepare (it may compile Horizon's exporter sources when the archive has no precompiled bundle)."
+"$HORIZON_ROOT/horizon-prepare" \
   --prepare \
+  --root "$HORIZON_ROOT" \
   --minecraft-dir "$MCM_DIR" \
   --server-jar "$MCM_DIR/server.jar" \
   --java-home "$RESOLVED_JAVA_HOME" \

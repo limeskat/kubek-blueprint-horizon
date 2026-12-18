@@ -3,7 +3,7 @@
   "id": "io.github.limeskat.horizon",
   "name": "Horizon (Minecraft 26.3 Rust)",
   "shortName": "Horizon",
-  "description": "Horizon's native Minecraft 26.3 server, ready for Horizon-Offline-Launcher clients. Includes an ARM64 build built by GitHub Actions.",
+  "description": "Horizon's native Minecraft 26.3 server from the official Horizon project: the official x86_64 Nightly build and an ARM64 build from the same source. Prepares Minecraft's game files automatically at install.",
   "game": "minecraft",
   "gameName": "Minecraft",
   "icon": "icon.png",
@@ -11,12 +11,12 @@
     "name": "limeskat",
     "url": "https://github.com/limeskat"
   },
-  "version": "1.1.0",
+  "version": "1.3.0",
   "tags": [
     "minecraft",
     "horizon",
     "rust",
-    "offline"
+    "nightly"
   ],
   "engines": {
     "kubek": ">=4.1.3"
@@ -55,10 +55,10 @@
     },
     {
       "key": "ONLINE_MODE",
-      "label": "Online mode (Mojang accounts)",
-      "description": "Off for Horizon-Offline-Launcher. On only allows official clients.",
+      "label": "Online mode (Minecraft accounts)",
+      "description": "On checks Minecraft accounts with Mojang, Horizon's official default. Off allows any name (for offline launchers); keep the whitelist on.",
       "type": "boolean",
-      "default": false,
+      "default": true,
       "userEditable": true
     },
     {
@@ -83,8 +83,18 @@
         "dest": "horizon-server.tar.gz"
       },
       {
+        "type": "template",
+        "src": "scripts/install-server.sh",
+        "dest": "scripts/install-server.sh"
+      },
+      {
+        "type": "chmod",
+        "path": "scripts/install-server.sh",
+        "mode": "755"
+      },
+      {
         "type": "exec",
-        "command": "set -eu\nrm -f horizon-server.list\ntar -tzf horizon-server.tar.gz > horizon-server.list\nfirst=$(head -n 1 horizon-server.list)\nrm -f horizon-server.list\nif [ \"${first#*/}\" != \"$first\" ]; then\n  tar -xzf horizon-server.tar.gz --strip-components=1\nelse\n  tar -xzf horizon-server.tar.gz\nfi\nrm -f horizon-server.tar.gz\nchmod +x horizon-server horizon-engine horizon-prepare 2>/dev/null || true\nif [ -f horizon-client ] && [ ! -e horizon-engine ]; then mv horizon-client horizon-engine; fi\n",
+        "command": "chmod +x scripts/install-server.sh\nbash scripts/install-server.sh horizon-server.tar.gz",
         "timeoutSec": 300
       },
       {
@@ -109,13 +119,13 @@
       },
       {
         "type": "exec",
-        "command": "set -eu\nif [ ! -f server.toml ]; then\n  world=$(cat .horizon-world)\n  rm -f .horizon-world\n  case \"$world\" in\n    \".\"|\"\"|*/*|*..*) echo \"Invalid world name\"; exit 1 ;;\n  esac\n  if [ \"$(printf '%s' \"$world\" | wc -l)\" -ne 0 ]; then echo \"Invalid world name\"; exit 1; fi\n  printf '%s' \"$world\" | grep -Eq '^[A-Za-z0-9._ -]{1,32}$' || { echo \"Invalid world name\"; exit 1; }\n  WL=--whitelist\n  if [ \"{{ENABLE_WHITELIST}}\" = \"false\" ]; then WL=--no-whitelist; fi\n  OM=--offline\n  if [ \"{{ONLINE_MODE}}\" = \"true\" ]; then OM=; fi\n  ./horizon-server init --eula $OM $WL --port {{SERVER_PORT}} --world \"$world\" --yes\nfi\nrm -f .horizon-world",
+        "command": "set -eu\nif [ ! -f server.toml ]; then\n  world=$(cat .horizon-world)\n  rm -f .horizon-world\n  case \"$world\" in\n    \".\"|\"\"|*/*|*..*) echo \"Invalid world name\"; exit 1 ;;\n  esac\n  if [ \"$(printf '%s' \"$world\" | wc -l)\" -ne 0 ]; then echo \"Invalid world name\"; exit 1; fi\n  printf '%s' \"$world\" | grep -Eq '^[A-Za-z0-9._ -]{1,32}$' || { echo \"Invalid world name\"; exit 1; }\n  WL=--whitelist\n  if [ \"{{ENABLE_WHITELIST}}\" = \"false\" ]; then WL=--no-whitelist; fi\n  OM=--offline\n  if [ \"{{ONLINE_MODE}}\" = \"true\" ]; then OM=; fi\n  ./current/horizon-server init --eula $OM $WL --port {{SERVER_PORT}} --world \"$world\" --yes\nfi\nrm -f .horizon-world",
         "timeoutSec": 300
       }
     ]
   },
   "startup": {
-    "command": "./horizon-server run",
+    "command": "./current/horizon-server run",
     "stop": {
       "type": "command",
       "value": "stop",

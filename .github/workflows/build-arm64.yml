@@ -3,7 +3,7 @@ name: Build Horizon ARM64 and blueprint
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 3 * * 1"
+    - cron: "0 */6 * * *"
   push:
     branches: [main]
     tags: ["v*"]
@@ -15,6 +15,7 @@ on:
       - "LICENSE"
       - "NOTICE"
       - "HORIZON-LICENSE"
+      - "HORIZON-LICENSES/**"
       - "package.json"
       - "package-lock.json"
       - "scripts/**"
@@ -27,6 +28,58 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Plan the ARM64 build
+    runs-on: ubuntu-latest
+    outputs:
+      arm64: ${{ steps.decide.outputs.arm64 }}
+      version: ${{ steps.upstream.outputs.version }}
+      commit: ${{ steps.upstream.outputs.commit }}
+    steps:
+      - name: Find the latest official Nightly
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          release="$(gh api repos/horizon-rust/horizon/releases/tags/nightly)"
+          name="$(jq -r '.name' <<<"$release")"
+          commit="$(jq -r '.target_commitish' <<<"$release")"
+          if [[ ! "$name" =~ ^Nightly\ ([0-9]{4}-[0-9]{2}-[0-9]{2})\ .*\ ([0-9a-f]{7,40})$ ]]; then
+            echo "unexpected Nightly title: $name" >&2
+            exit 1
+          fi
+          date="${BASH_REMATCH[1]}"
+          sha="${BASH_REMATCH[2]}"
+          if [[ ! "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+            commit="$(git ls-remote https://github.com/horizon-rust/horizon.git 'refs/tags/nightly^{}' | cut -f1)"
+          fi
+          if [ -z "$commit" ]; then
+            commit="$(git ls-remote https://github.com/horizon-rust/horizon.git refs/tags/nightly | cut -f1)"
+          fi
+          if [[ "$commit" != "$sha"* ]]; then
+            echo "Nightly commit $commit does not start with $sha" >&2
+            exit 1
+          fi
+          echo "version=nightly-$date-$sha" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Decide whether to build
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          UPSTREAM: ${{ steps.upstream.outputs.version }}
+        run: |
+          set -euo pipefail
+          published="$(curl -fsSL https://github.com/limeskat/kubek-blueprint-horizon/releases/download/nightly/horizon-arm64-version.txt || true)"
+          published="$(printf '%s' "$published" | tr -d '[:space:]')"
+          echo "upstream: $UPSTREAM, published ARM64: ${published:-none}"
+          if [ "$EVENT" = "schedule" ] && [ "$UPSTREAM" = "$published" ]; then
+            echo "arm64=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "arm64=true" >> "$GITHUB_OUTPUT"
+          fi
+
   blueprint:
     name: Package the .kbp
     runs-on: ubuntu-latest
@@ -45,6 +98,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test
+        run: npm test
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -60,10 +116,13 @@ jobs:
 
   arm64:
     name: Build the ARM64 server
+    needs: plan
+    if: needs.plan.outputs.arm64 == 'true'
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 240
     outputs:
-      sha: ${{ steps.commit.outputs.sha }}
+      sha: ${{ steps.commit.outputs.short }}
+      commit: ${{ steps.commit.outputs.full }}
 
     steps:
       - name: Free disk space
@@ -73,62 +132,103 @@ jobs:
           sudo docker image prune -af || true
           df -h /
 
-      - name: Check out Horizon nightly
+      - name: Check out Horizon at the planned commit
         uses: actions/checkout@v4
         with:
-          repository: gerdaroot/Horizon-Offline-Launcher
-          ref: nightly
+          repository: horizon-rust/horizon
+          ref: ${{ needs.plan.outputs.commit }}
           path: horizon
           fetch-depth: 1
           persist-credentials: false
 
       - name: Record the Horizon commit
         id: commit
-        run: echo "sha=$(git -C horizon rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+        env:
+          PLANNED: ${{ needs.plan.outputs.commit }}
+        run: |
+          full="$(git -C horizon rev-parse HEAD)"
+          if [ "$full" != "$PLANNED" ]; then
+            echo "checked out $full, planned $PLANNED" >&2
+            exit 1
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "short=$(git -C horizon rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Read Horizon's Rust version
+        id: rust
+        run: echo "version=$(cat horizon/tools/ci/rust-version)" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ steps.rust.outputs.version }}
 
       - name: Build the headless engine, the server and the preparer
         working-directory: horizon
         env:
           CARGO_BUILD_JOBS: "4"
         run: |
-          cargo build --release --locked -p horizon-client --no-default-features --bin horizon-client
+          cargo build --release --locked -p horizon-game --no-default-features --bin horizon-client
           cargo build --release --locked -p horizon-server --bin horizon-server
           cargo build --release --locked -p horizon-prepare --bin horizon-prepare
 
+      - name: Download the official x86_64 archive for its data files
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -eu
+          mkdir -p dist/upstream
+          curl -fL --retry 4 --retry-delay 2 --retry-connrefused \
+            -o dist/upstream/horizon-server-linux-x86_64.tar.gz \
+            "https://dl.playhorizon.dev/${VERSION}/horizon-server-linux-x86_64.tar.gz"
+          tar -xzf dist/upstream/horizon-server-linux-x86_64.tar.gz -C dist/upstream
+          upstream="$(find dist/upstream -maxdepth 2 -type f -name horizon-server -printf '%h\n' | head -n 1)"
+          [ -n "$upstream" ] || { echo "no horizon-server in the official archive"; exit 1; }
+          echo "UPSTREAM=$upstream" >> "$GITHUB_ENV"
+
       - name: Package the server archive
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           set -eu
           src=horizon/target/release
           out=dist/horizon-server-linux-aarch64
+          rm -rf "$out"
           mkdir -p "$out"
           cp "$src/horizon-client" "$out/horizon-engine"
           cp "$src/horizon-server" "$out/horizon-server"
           cp "$src/horizon-prepare" "$out/horizon-prepare"
-          cp horizon/LICENSE "$out/LICENSE"
-          cp horizon/research-lock.json "$out/research-lock.json"
-          # horizon-prepare checks its exporter bundle against these sources and
-          # compiles them with Java 25 when the archive ships no exporters/.
-          mkdir -p "$out/mods/horizon/src/test" "$out/crates"
-          cp -R horizon/mods/horizon/src/test/java "$out/mods/horizon/src/test/"
-          cp -R horizon/crates/horizon-prepare "$out/crates/"
+          chmod +x "$out/horizon-engine" "$out/horizon-server" "$out/horizon-prepare"
+          # Horizon's sources and data files that the archive ships, so the
+          # preparer can verify and compile its exporters on the host.
+          git -C horizon archive --format=tar HEAD \
+            tools mods/horizon/src/test/java crates/horizon-prepare research-lock.json LICENSE LICENSES |
+            tar --no-same-owner -x -C "$out"
+          # The exporter bundle and the wasm standard library are the same on
+          # every CPU, so take them from the official x86_64 archive.
+          cp -R "$UPSTREAM/exporters" "$out/exporters"
+          cp "$UPSTREAM/horizon-wasm-std.wasm" "$out/horizon-wasm-std.wasm"
           tar -czf dist/horizon-server-linux-aarch64.tar.gz -C dist horizon-server-linux-aarch64
+          printf '%s\n' "$VERSION" > dist/horizon-arm64-version.txt
           ls -lh dist/horizon-server-linux-aarch64.tar.gz
-          tar -tzf dist/horizon-server-linux-aarch64.tar.gz | grep -E '/(horizon-server|horizon-engine|horizon-prepare|research-lock.json)$'
+          cat dist/horizon-arm64-version.txt
+          tar -tzf dist/horizon-server-linux-aarch64.tar.gz |
+            grep -E '^horizon-server-linux-aarch64/(horizon-server|horizon-engine|horizon-prepare|research-lock.json|LICENSE|LICENSES/|exporters/|horizon-wasm-std.wasm)'
           file "$out/horizon-engine" "$out/horizon-server" "$out/horizon-prepare"
 
       - name: Upload the server archive
         uses: actions/upload-artifact@v4
         with:
           name: horizon-arm64
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/horizon-arm64-version.txt
           if-no-files-found: error
 
   release:
     name: Publish the release
-    needs: [blueprint, arm64]
+    needs: [plan, blueprint, arm64]
+    if: "needs.blueprint.result == 'success' && needs.arm64.result == 'success'"
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -179,9 +279,14 @@ jobs:
           files: |
             dist/horizon.kbp
             dist/horizon-server-linux-aarch64.tar.gz
+            dist/horizon-arm64-version.txt
           body: |
-            Linux ARM64 build of Horizon, from the gerdaroot/Horizon-Offline-Launcher
-            `nightly` source at commit `${{ needs.arm64.outputs.sha }}`.
+            Linux ARM64 build of Horizon, from the official horizon-rust/horizon
+            Nightly `${{ needs.plan.outputs.version }}` (commit
+            `${{ needs.plan.outputs.commit }}`).
+            It uses Horizon's official install layout (`releases/nightly` plus a
+            `current` link).
 
             `horizon.kbp` is the Kubek server-type package.
             `horizon-server-linux-aarch64.tar.gz` is the server it downloads on ARM64.
+            `horizon-arm64-version.txt` names the official Nightly the ARM64 build matches.

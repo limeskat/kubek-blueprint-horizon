@@ -2,10 +2,14 @@ This package includes the Horizon icon from the Horizon project:
 
   packaging/icons/hicolor/256x256/apps/horizon.png
   Copyright (c) 2026 Ludovic Marie and the Horizon contributors
-  MIT License, see HORIZON-LICENSE
+
+Horizon itself is licensed under the GNU LGPL version 3 or later; see
+HORIZON-LICENSE. Code released before Horizon's license change is also
+available under the MIT License. The license texts travel with this package
+in HORIZON-LICENSES/ (GPL-3.0.txt and MIT.txt).
 
 The blueprint code is Copyright (c) 2026 limeskat, MIT License, see LICENSE.
 
-Horizon itself is MIT-licensed. Minecraft's game files are not included in this
-package. They are downloaded from Mojang's official servers on the host at install
-time and prepared locally for that server.
+Minecraft's game files are not included in this package. They are downloaded
+from Mojang's official servers on the host at install time and prepared
+locally for that server.
