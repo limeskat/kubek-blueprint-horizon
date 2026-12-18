@@ -11,7 +11,7 @@
     "name": "limeskat",
     "url": "https://github.com/limeskat"
   },
-  "version": "1.3.0",
+  "version": "1.4.0",
   "tags": [
     "minecraft",
     "horizon",
@@ -85,31 +85,31 @@
       {
         "type": "template",
         "src": "scripts/install-server.sh",
-        "dest": "scripts/install-server.sh"
+        "dest": "scripts/install-server-{{GAME_VERSION}}.sh"
       },
       {
         "type": "chmod",
-        "path": "scripts/install-server.sh",
+        "path": "scripts/install-server-{{GAME_VERSION}}.sh",
         "mode": "755"
       },
       {
         "type": "exec",
-        "command": "chmod +x scripts/install-server.sh\nbash scripts/install-server.sh horizon-server.tar.gz",
+        "command": "chmod +x scripts/install-server-{{GAME_VERSION}}.sh\nbash scripts/install-server-{{GAME_VERSION}}.sh horizon-server.tar.gz",
         "timeoutSec": 300
       },
       {
         "type": "template",
         "src": "scripts/auto-prepare.sh",
-        "dest": "scripts/auto-prepare.sh"
+        "dest": "scripts/auto-prepare-{{GAME_VERSION}}.sh"
       },
       {
         "type": "chmod",
-        "path": "scripts/auto-prepare.sh",
+        "path": "scripts/auto-prepare-{{GAME_VERSION}}.sh",
         "mode": "755"
       },
       {
         "type": "exec",
-        "command": "chmod +x scripts/auto-prepare.sh\nbash scripts/auto-prepare.sh",
+        "command": "chmod +x scripts/auto-prepare-{{GAME_VERSION}}.sh\nbash scripts/auto-prepare-{{GAME_VERSION}}.sh",
         "timeoutSec": 7200
       },
       {

@@ -326,7 +326,7 @@ with zipfile.ZipFile(archive) as z:
     assert not missing, f"missing from the .kbp: {sorted(missing)}"
 
     blueprint = json.loads(z.read("blueprint.json"))
-    assert blueprint["version"] == "1.3.0", blueprint["version"]
+    assert blueprint["version"] == "1.4.0", blueprint["version"]
     assert "offline" not in blueprint["tags"], blueprint["tags"]
     assert "gerdaroot" not in z.read("blueprint.json").decode()
     assert "Horizon-Offline-Launcher" not in z.read("versions.ts").decode()
@@ -345,23 +345,27 @@ with zipfile.ZipFile(archive) as z:
     assert templates.index("scripts/install-server.sh") < templates.index(
         "scripts/auto-prepare.sh"
     ), templates
-    assert any(
-        s["type"] == "chmod" and s["path"] == "scripts/install-server.sh"
-        for s in steps
-    ), steps
-    installer = [
-        s
-        for s in steps
-        if s["type"] == "exec" and "scripts/install-server.sh" in s.get("command", "")
-    ]
-    assert installer, "no exec step runs the installer"
-    init = [
-        s
-        for s in steps
-        if s["type"] == "exec" and "./current/horizon-server init" in s.get("command", "")
-    ]
+    # Kubek's Change Core skips existing files, so the installed copies are
+    # version-qualified to make an update actually replace the old scripts.
+    dests = {s.get("dest") for s in steps if s["type"] == "template"}
+    assert dests == {
+        "scripts/install-server-{{GAME_VERSION}}.sh",
+        "scripts/auto-prepare-{{GAME_VERSION}}.sh",
+    }, dests
+    chmods = {s["path"] for s in steps if s["type"] == "chmod"}
+    for path in (
+        "scripts/install-server-{{GAME_VERSION}}.sh",
+        "scripts/auto-prepare-{{GAME_VERSION}}.sh",
+    ):
+        assert path in chmods, (path, chmods)
+    execs = [s.get("command", "") for s in steps if s["type"] == "exec"]
+    installer = [c for c in execs if "scripts/install-server-{{GAME_VERSION}}.sh" in c]
+    assert installer and "horizon-server.tar.gz" in installer[0], execs
+    preparer = [c for c in execs if "scripts/auto-prepare-{{GAME_VERSION}}.sh" in c]
+    assert preparer, execs
+    init = [c for c in execs if "./current/horizon-server init" in c]
     assert len(init) == 1, "init runs ./current/horizon-server"
-    assert "Invalid world name" in init[0]["command"]
+    assert "Invalid world name" in init[0]
 
     assert blueprint["startup"]["command"] == "./current/horizon-server run"
     assert blueprint["startup"]["stop"]["value"] == "stop"
@@ -374,11 +378,11 @@ with zipfile.ZipFile(archive) as z:
     assert b"MIT License" in z.read("HORIZON-LICENSES/MIT.txt")
 
 package = json.loads((root / "package.json").read_text())
-assert package["version"] == "1.3.0", package["version"]
+assert package["version"] == "1.4.0", package["version"]
 assert package["scripts"]["test"] == "bash scripts/test.sh", package["scripts"]
 lock = json.loads((root / "package-lock.json").read_text())
-assert lock["version"] == "1.3.0", lock["version"]
-assert lock["packages"][""]["version"] == "1.3.0", lock["packages"][""]["version"]
+assert lock["version"] == "1.4.0", lock["version"]
+assert lock["packages"][""]["version"] == "1.4.0", lock["packages"][""]["version"]
 PY
 }
 
@@ -541,6 +545,40 @@ prepared() {
   : >"$1/horizon-resources.json"
 }
 
+# preparer_stub <dir> <--check exit code> [calls file]
+# A fake horizon-prepare: --check exits with the given code, everything else 0.
+preparer_stub() {
+  local dir="$1" code="$2" calls="${3:-}"
+  mkdir -p "$dir"
+  cat >"$dir/horizon-prepare" <<EOF
+#!/bin/sh
+if [ -n "$calls" ]; then printf '%s\n' "\$*" >> "$calls"; fi
+case " \$* " in
+  *" --check "*) exit $code ;;
+esac
+exit 0
+EOF
+  chmod +x "$dir/horizon-prepare"
+}
+
+# fake_jdk -> prints a Java 25 JDK stub folder (preparation needs no network)
+fake_jdk() {
+  local jdk="$TMP/fake-jdk"
+  if [ ! -x "$jdk/bin/java" ]; then
+    mkdir -p "$jdk/bin"
+    cat >"$jdk/bin/java" <<'EOF'
+#!/bin/sh
+echo 'openjdk version "25.0.1" 2025-01-01' >&2
+EOF
+    cat >"$jdk/bin/javac" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+    chmod +x "$jdk/bin/java" "$jdk/bin/javac"
+  fi
+  printf '%s\n' "$jdk"
+}
+
 resolves_to() {
   local link="$1" target="$2"
   [ -L "$link" ] || return 1
@@ -548,10 +586,11 @@ resolves_to() {
 }
 
 test_auto_prepare_reuses_official_game_files() {
-  local home="$TMP/home-official" server shared
+  local home="$TMP/home-official" server shared calls="$TMP/official-calls"
   server="$(new_server official)"
   shared="$home/.local/share/horizon/game-files/horizon-client/26.3"
   prepared "$shared"
+  preparer_stub "$server" 0 "$calls"
   mkdir -p "$server/resources"
   : >"$server/resources/incomplete"
 
@@ -563,15 +602,18 @@ test_auto_prepare_reuses_official_game_files() {
     printf '  resources is not a link to the official game files\n' >&2
     exit 1
   }
+  assert_contains "$(cat "$calls")" "--check" "check call"
+  assert_contains "$(cat "$calls")" "$(cd "$shared" && pwd -P)" "checked folder"
 }
 
 test_auto_prepare_shared_override() {
-  local home="$TMP/home-empty" server shared="$TMP/shared-picked"
+  local home="$TMP/home-empty" server shared="$TMP/shared-picked" calls="$TMP/shared-calls"
   server="$(new_server override)"
   mkdir -p "$home"
   prepared "$shared"
   # A prepared folder under HOME must be ignored when the override is set.
   prepared "$home/.local/share/horizon/game-files/horizon-client/26.3"
+  preparer_stub "$server" 0 "$calls"
 
   ( cd "$server" &&
     HOME="$home" XDG_DATA_HOME= HORIZON_SHARED_RESOURCES="$shared" \
@@ -581,13 +623,15 @@ test_auto_prepare_shared_override() {
     printf '  resources is not a link to HORIZON_SHARED_RESOURCES\n' >&2
     exit 1
   }
+  assert_contains "$(cat "$calls")" "$(cd "$shared" && pwd -P)" "checked override"
 }
 
 test_auto_prepare_keeps_prepared_resources() {
-  local home="$TMP/home-fast" server="$TMP/prep-fast"
+  local home="$TMP/home-fast" server calls="$TMP/fast-calls"
   mkdir -p "$home"
   server="$(new_server fast)"
   prepared "$server/resources"
+  preparer_stub "$server" 0 "$calls"
 
   ( cd "$server" &&
     HOME="$home" XDG_DATA_HOME= HORIZON_SHARED_RESOURCES= \
@@ -597,10 +641,35 @@ test_auto_prepare_keeps_prepared_resources() {
     printf '  a prepared ./resources was replaced\n' >&2
     exit 1
   }
-  [ ! -e "$server/horizon-prepare" ] || {
-    printf '  test setup is wrong: horizon-prepare exists\n' >&2
+  assert_contains "$(cat "$calls")" "--check" "check call"
+  assert_contains "$(cat "$calls")" "$(cd "$server/resources" && pwd -P)" "checked resources"
+}
+
+test_auto_prepare_rejects_stale_resources() {
+  local home="$TMP/home-stale" shared="$TMP/shared-stale" server jdk calls="$TMP/stale-calls"
+  mkdir -p "$home"
+  server="$(new_server stale)"
+  prepared "$server/resources"
+  prepared "$shared"
+  printf '{}\n' >"$server/research-lock.json"
+  preparer_stub "$server" 1 "$calls"
+  jdk="$(fake_jdk)"
+
+  if ( cd "$server" &&
+    HOME="$home" XDG_DATA_HOME= HORIZON_SHARED_RESOURCES="$shared" JAVA_HOME="$jdk" \
+      bash scripts/auto-prepare.sh ) >"$TMP/stale.log" 2>&1; then
+    printf '  prepare succeeded with stale resources\n' >&2
+    exit 1
+  fi
+  assert_contains "$(cat "$TMP/stale.log")" "incomplete or stale" "stale log"
+  assert_not_contains "$(cat "$TMP/stale.log")" "already exist" "fast path"
+  assert_contains "$(cat "$TMP/stale.log")" "does not pin Minecraft 26.3 metadata" "error"
+  [ ! -L "$server/resources" ] || {
+    printf '  a shared candidate that failed --check was linked\n' >&2
     exit 1
   }
+  assert_contains "$(cat "$calls")" "--check" "check calls"
+  assert_contains "$(cat "$calls")" "$(cd "$shared" && pwd -P)" "shared candidate was checked"
 }
 
 test_auto_prepare_without_preparer_fails_clearly() {
@@ -625,17 +694,7 @@ test_auto_prepare_uses_current_root() {
   mkdir -p "$release"
 
   # A fake Java 25 JDK: preparation must not need the network.
-  jdk="$TMP/fake-jdk"
-  mkdir -p "$jdk/bin"
-  cat >"$jdk/bin/java" <<'EOF'
-#!/bin/sh
-echo 'openjdk version "25.0.1" 2025-01-01' >&2
-EOF
-  cat >"$jdk/bin/javac" <<'EOF'
-#!/bin/sh
-exit 0
-EOF
-  chmod +x "$jdk/bin/java" "$jdk/bin/javac"
+  jdk="$(fake_jdk)"
 
   # Only the current release has the preparer and the lock file. An empty lock
   # stops the script before any download, so the error proves which folder it
@@ -736,6 +795,7 @@ run_test "install-server rejects an archive without horizon-server" test_install
 run_test "auto-prepare reuses the official game files" test_auto_prepare_reuses_official_game_files
 run_test "auto-prepare honors HORIZON_SHARED_RESOURCES" test_auto_prepare_shared_override
 run_test "auto-prepare keeps prepared resources" test_auto_prepare_keeps_prepared_resources
+run_test "auto-prepare re-prepares stale resources" test_auto_prepare_rejects_stale_resources
 run_test "auto-prepare fails clearly without the preparer" test_auto_prepare_without_preparer_fails_clearly
 run_test "auto-prepare uses the current release as its root" test_auto_prepare_uses_current_root
 run_test "fetch helper retries transient download failures" test_fetch_helper_retries_transient_failure

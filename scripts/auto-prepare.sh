@@ -51,16 +51,25 @@ die() {
 
 trap 'if [ -n "${TMP_ROOT:-}" ] && [ -d "$TMP_ROOT" ]; then rm -rf "$TMP_ROOT"; fi' EXIT
 
-# `horizon-resources.json` is the marker Horizon's own preparation and --check
-# write last. Its presence means a completed folder is already there.
+# A folder is reusable only when Horizon's own preparer accepts it: the marker
+# alone can come from an older game version or resources schema, and the
+# engine then fails with a missing table. `--check` runs no Java and reads no
+# game files.
 resources_complete() {
-  local dir="$1"
-  [ -f "$dir/horizon-resources.json" ]
+  local dir="$1" abs
+  [ -f "$dir/horizon-resources.json" ] || return 1
+  [ -x "$HORIZON_ROOT/horizon-prepare" ] || return 1
+  abs="$(cd "$dir" && pwd -P)" || return 1
+  "$HORIZON_ROOT/horizon-prepare" --check --root "$HORIZON_ROOT" --output "$abs" \
+    >/dev/null 2>&1
 }
 
 if resources_complete "./resources"; then
   log "Prepared Minecraft ${MC_VERSION} resources already exist in ./resources; nothing to do."
   exit 0
+fi
+if [ -f "./resources/horizon-resources.json" ]; then
+  log "Prepared resources are incomplete or stale for this Horizon build; preparing again."
 fi
 
 # A prepared folder elsewhere on this host can be reused instead of downloaded
@@ -94,7 +103,9 @@ while IFS= read -r candidate; do
   exit 0
 done <<<"$(shared_candidates)"
 
-if [ -L "./resources" ] && [ ! -e "./resources" ]; then
+# A link that did not validate above is stale. Drop it so the preparation
+# writes a fresh folder here instead of through the link into the shared one.
+if [ -L "./resources" ] && [ -x "$HORIZON_ROOT/horizon-prepare" ]; then
   rm -f "./resources"
 fi
 
@@ -502,6 +513,6 @@ log "Running horizon-prepare (it may compile Horizon's exporter sources when the
   --complete
 
 resources_complete "./resources" ||
-  die "horizon-prepare finished but ./resources is incomplete."
+  die "horizon-prepare finished but ./resources is still incomplete or stale."
 
 log "Minecraft ${MC_VERSION} resources are ready in ./resources."

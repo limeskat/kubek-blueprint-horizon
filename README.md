@@ -59,8 +59,9 @@ Kubek's **Server Core** settings page is the update button, on both CPUs:
 3. Start the server again.
 
 Kubek reruns the install with the new archive and keeps `server.toml`, the worlds and the
-prepared `resources`. A server still on the moving `nightly` version only has to pick the
-newest dated build once.
+prepared `resources` when they are still valid; resources from an older Horizon build are
+re-prepared automatically. A server still on the moving `nightly` version only has to pick
+the newest dated build once.
 
 On x86_64 the official updater also still works from the server folder:
 `./current/horizon-server update`, and `./current/horizon-server rollback` returns to the
@@ -73,10 +74,11 @@ Horizon ships **none of Mojang's files**, and neither does this blueprint. The s
 a prepared Minecraft 26.3 folder (`horizon-resources.json`, `facts.json`, registries,
 commands, fonts, textures; about 600 MB). Kubek prepares it during the install:
 
-1. `scripts/auto-prepare.sh` checks `resources/horizon-resources.json` first and exits
-   immediately when it is already prepared.
-2. Otherwise it looks for an already prepared folder and links it as `resources` instead of
-   downloading anything again:
+1. `scripts/auto-prepare.sh` asks the current `horizon-prepare --check` whether
+   `resources/` is complete. The marker file alone is not trusted: a folder prepared by an
+   older Horizon build is re-prepared instead of being reused.
+2. Otherwise it looks for a reusable prepared folder and links it as `resources` instead of
+   downloading anything again. Every candidate must also pass `--check`:
    - `HORIZON_SHARED_RESOURCES` when set (only that folder is checked),
    - `/data/.local/horizon-client/26.3`,
    - `${XDG_DATA_HOME:-~/.local/share}/horizon/game-files/horizon-client/26.3` (where
@@ -93,8 +95,9 @@ commands, fonts, textures; about 600 MB). Kubek prepares it during the install:
    instead.
 5. It runs
    `./current/horizon-prepare --prepare --root <release> --minecraft-dir <temp> --server-jar <temp>/server.jar --java-home <jdk> --output resources --complete`.
-6. The temporary folder, including any portable JDK, is removed on exit. The prepared
-   `resources/` folder stays in the server folder (or is the link from step 2).
+6. It checks the result with `--check` again. The temporary folder, including any portable
+   JDK, is removed on exit. The prepared `resources/` folder stays in the server folder (or
+   is the link from step 2).
 
 Requirements: network access to Mojang and Adoptium during install, and room for roughly
 1 GB of temporary downloads plus the prepared resources. Because `resources/` is inside
@@ -108,21 +111,25 @@ workflow has run at least once.
 ## Install `exec` steps
 
 Besides the declarative `download`, `template`, `chmod` and `writeFile` steps, the blueprint
-runs these three `exec` commands:
+runs these three `exec` commands. Kubek's Change Core pipeline keeps existing files, so the
+scripts are installed under version-qualified names (`scripts/install-server-<version>.sh`,
+`scripts/auto-prepare-<version>.sh`); an update therefore runs the new scripts instead of
+the old ones. The `.kbp` itself still contains `scripts/install-server.sh` and
+`scripts/auto-prepare.sh`.
 
-1. `chmod +x scripts/install-server.sh && bash scripts/install-server.sh horizon-server.tar.gz`
+1. `chmod +x scripts/install-server-<version>.sh && bash scripts/install-server-<version>.sh horizon-server.tar.gz`
    - Unpacks the downloaded Horizon archive into `releases/nightly/`, makes `horizon-server`,
      `horizon-engine` and `horizon-prepare` executable, and points the relative `current`
      symlink at it. No network access.
-2. `chmod +x scripts/auto-prepare.sh && bash scripts/auto-prepare.sh`
-   - Reuses an already prepared `resources/` folder if present. Otherwise it looks for an
-     existing prepared folder in the locations listed under **Game files**, or downloads
-     Minecraft 26.3's official metadata, client/server jars, libraries and asset objects
-     over HTTPS from Mojang into a temporary folder under `${TMPDIR:-/tmp}`. It uses a
-     Java 25 runtime already on the host, or downloads portable Eclipse Temurin JDK 25 from
-     Adoptium into that temporary folder. It runs
-     `horizon-prepare --prepare --root <release> --minecraft-dir <temp> --server-jar <temp>/server.jar --java-home <java> --output resources --complete`
-     and removes the temporary folder on exit.
+2. `chmod +x scripts/auto-prepare-<version>.sh && bash scripts/auto-prepare-<version>.sh`
+   - Reuses `resources/` only when the current `horizon-prepare --check` accepts it.
+     Otherwise it looks for a validated prepared folder in the locations listed under
+     **Game files**, or downloads Minecraft 26.3's official metadata, client/server jars,
+     libraries and asset objects over HTTPS from Mojang into a temporary folder under
+     `${TMPDIR:-/tmp}`. It uses a Java 25 runtime already on the host, or downloads portable
+     Eclipse Temurin JDK 25 from Adoptium into that temporary folder. It runs
+     `horizon-prepare --prepare --root <release> --minecraft-dir <temp> --server-jar <temp>/server.jar --java-home <java> --output resources --complete`,
+     checks the result with `--check`, and removes the temporary folder on exit.
 3. World initialization shell step (only when `server.toml` is missing)
    - Reads the world name written to `.horizon-world`, validates it, and runs
      `./current/horizon-server init --eula [--offline] [--whitelist|--no-whitelist] --port <port> --world <name> --yes`,
@@ -202,7 +209,7 @@ package and copies the scripts with `template` install steps before running them
 - It publishes `horizon-server-linux-aarch64.tar.gz` and `horizon-arm64-version.txt` to the
   `nightly` prerelease. The version file is what the resolver reads for ARM64 updates.
 - Pushing a `v*` tag publishes the same files as a stable, latest release named after the
-  tag (for example `v1.3.0`).
+  tag (for example `v1.4.0`).
 - The workflow runs every 6 hours (`0 */6 * * *`), on branch pushes touching the listed
   files, on `v*` tags, and on demand.
 
