@@ -105,6 +105,39 @@ The ARM64 server asset comes from this repository's `nightly` release, built
 automatically every 6 hours from the matching official Nightly, so it is available once the
 workflow has run at least once.
 
+## Install `exec` steps
+
+Besides the declarative `download`, `template`, `chmod` and `writeFile` steps, the blueprint
+runs these three `exec` commands:
+
+1. `chmod +x scripts/install-server.sh && bash scripts/install-server.sh horizon-server.tar.gz`
+   - Unpacks the downloaded Horizon archive into `releases/nightly/`, makes `horizon-server`,
+     `horizon-engine` and `horizon-prepare` executable, and points the relative `current`
+     symlink at it. No network access.
+2. `chmod +x scripts/auto-prepare.sh && bash scripts/auto-prepare.sh`
+   - Reuses an already prepared `resources/` folder if present. Otherwise it looks for an
+     existing prepared folder in the locations listed under **Game files**, or downloads
+     Minecraft 26.3's official metadata, client/server jars, libraries and asset objects
+     over HTTPS from Mojang into a temporary folder under `${TMPDIR:-/tmp}`. It uses a
+     Java 25 runtime already on the host, or downloads portable Eclipse Temurin JDK 25 from
+     Adoptium into that temporary folder. It runs
+     `horizon-prepare --prepare --root <release> --minecraft-dir <temp> --server-jar <temp>/server.jar --java-home <java> --output resources --complete`
+     and removes the temporary folder on exit.
+3. World initialization shell step (only when `server.toml` is missing)
+   - Reads the world name written to `.horizon-world`, validates it, and runs
+     `./current/horizon-server init --eula [--offline] [--whitelist|--no-whitelist] --port <port> --world <name> --yes`,
+     then removes `.horizon-world`. It writes `server.toml`, `eula.txt` and the world folder.
+
+Only `./resources`, `releases/`, `current`, `scripts/`, `server.toml`, `eula.txt` and the world
+are written inside the server folder. The only temporary files outside it are the
+`${TMPDIR:-/tmp}` preparation workspace above, removed when preparation ends. No telemetry or
+hidden downloads are performed.
+
+Where the server archive comes from: x86_64 downloads the official dated Nightly archive
+from `dl.playhorizon.dev`; ARM64 downloads `horizon-server-linux-aarch64.tar.gz` from this
+repository's `nightly` release, built by `.github/workflows/build-arm64.yml` from the same
+official Horizon commit (upstream publishes no Linux ARM64 server asset).
+
 ## Create-form options
 
 | Option | Default | Meaning |
