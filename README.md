@@ -202,7 +202,9 @@ package and copies the scripts with `template` install steps before running them
 - It installs the Rust version from Horizon's `tools/ci/rust-version`.
 - It builds the headless engine (`horizon-game`, `--no-default-features`, binary
   `horizon-client`), `horizon-server` and `horizon-prepare`, as Horizon's own packaging
-  does.
+  does. It links with `lld`, because GNU ld has no range-extension thunks for AArch64
+  and fails once the engine's text exceeds the 128 MiB reach of `R_AARCH64_CALL26` calls
+  into mimalloc.
 - It bundles the three binaries with `research-lock.json`, `LICENSE`, `LICENSES/`, `tools/`,
   Horizon's exporter test sources, `crates/horizon-prepare`, the shared `exporters/` bundle
   and `horizon-wasm-std.wasm` taken from the matching official x86_64 archive.

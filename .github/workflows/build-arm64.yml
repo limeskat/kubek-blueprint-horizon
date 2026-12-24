@@ -163,10 +163,21 @@ jobs:
         with:
           toolchain: ${{ steps.rust.outputs.version }}
 
+      - name: Install the LLVM linker
+        # GNU ld has no range-extension thunks for AArch64: once horizon-engine's
+        # text passes the ±128 MiB reach of R_AARCH64_CALL26, calls into
+        # mimalloc fail to link. lld inserts veneers for them.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lld
+          ld.lld --version
+
       - name: Build the headless engine, the server and the preparer
         working-directory: horizon
         env:
           CARGO_BUILD_JOBS: "4"
+          # RUSTFLAGS replaces .cargo/config.toml's -Zthreads=8, so keep it.
+          RUSTFLAGS: "-C link-arg=-fuse-ld=lld -Zthreads=8"
         run: |
           cargo build --release --locked -p horizon-game --no-default-features --bin horizon-client
           cargo build --release --locked -p horizon-server --bin horizon-server

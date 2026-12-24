@@ -410,6 +410,8 @@ assert "horizon-arm64-version.txt" in text
 assert "dl.playhorizon.dev" in text
 assert "repos/horizon-rust/horizon/releases/tags/nightly" in text
 assert "target_commitish" in text
+assert "install -y --no-install-recommends lld" in text, "missing lld install"
+assert "-fuse-ld=lld" in text, "ARM64 build must link with lld"
 
 try:
     import yaml
